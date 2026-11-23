@@ -82,6 +82,8 @@ function describeError(result) {
     process.exit(2);
   }
   console.log(`1) 캠페인 목록: 성공 (${campaigns.body.length}개)`);
+  const kinds = {}; campaigns.body.forEach((c) => { kinds[c.campaignTp] = (kinds[c.campaignTp] || 0) + 1; });
+  console.log('   캠페인 종류: ' + Object.entries(kinds).map(([k, n]) => `${k} ${n}개`).join(', ') + '  (WEB_SITE=파워링크, PLACE=플레이스, SHOPPING=쇼핑)');
   if (campaigns.body[0]) console.log('   캠페인 항목 이름: ' + Object.keys(campaigns.body[0]).join(', '));
   const ids = campaigns.body.slice(0, 20).map((c) => c.nccCampaignId).filter(Boolean);
   if (!ids.length) { console.log('   캠페인이 없어서 성과 확인은 건너뜁니다. 소액 광고를 먼저 만들어 주세요.'); return; }
