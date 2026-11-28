@@ -9,7 +9,7 @@
     mode: 'real', loaded: false, loading: false, loadError: false,
     real: { ads: [], sales: [], experiments: [] }, mock: null,
     filters: { period: '30d', from: '', to: '', platform: '' },
-    regionSort: 'clicks', started: false
+    regionSort: 'clicks', regionTrend: 'impressions', started: false
   };
   const data = () => (state.mode === 'mock' ? state.mock : state.real);
   const isMock = () => state.mode === 'mock';
@@ -163,6 +163,40 @@
     cell.append(label, bar);
     return cell;
   }
+  // 지역 × 기간 표: 칸의 숫자와 색의 진하기로 어느 지역이 언제 변했는지 보여 준다.
+  function regionTrend(rows, buckets) {
+    const data2 = Ad.regionPeriods(rows, buckets);
+    const clicksView = state.regionTrend === 'clicks';
+    const max = clicksView ? data2.maxClicks : data2.maxImpressions;
+    const box = el('div', 'ad-region-trend');
+    const chips = el('div', 'msg-choices'); chips.id = 'adRegionTrendView'; chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', '지역별 표에서 볼 값');
+    makeChips(chips, [{ value: 'impressions', label: '노출' }, { value: 'clicks', label: '클릭' }], (v) => state.regionTrend === v, (v) => { state.regionTrend = v; renderAll(); });
+    const table = el('table', `ad-table ad-heat${clicksView ? ' is-click' : ''}`); table.id = 'adRegionTrend';
+    const head = el('tr'); head.append(el('th', '', '지역'));
+    buckets.forEach((b) => {
+      const th = el('th'); th.append(el('span', '', fmtDate(b.from)));
+      if (b.from !== b.to) th.append(el('span', '', `~${fmtDate(b.to)}`));
+      head.append(th);
+    });
+    const thead = el('thead'); thead.append(head);
+    const tbody = el('tbody');
+    tbody.append(...data2.rows.map((item) => {
+      const tr = el('tr'); tr.append(el('td', 'ad-first', item.region));
+      item.cells.forEach((cell) => {
+        const value = clicksView ? cell.clicks : cell.impressions;
+        const td = el('td');
+        td.append(el('span', 'ad-heat-value', clicksView ? `${fmtInt(value)}회` : fmtInt(value)));
+        if (clicksView) td.append(el('span', 'ad-bar-rate', cell.ctr === null ? '—' : fmtPct(cell.ctr)));
+        if (value) td.style.setProperty('--heat', (value / max).toFixed(2));
+        tr.append(td);
+      });
+      return tr;
+    }));
+    table.append(thead, tbody);
+    const wrap = el('div', 'table-wrap'); wrap.append(table);
+    box.append(el('h4', '', '지역별'), chips, wrap, el('p', 'ad-note', clicksView ? '진할수록 클릭이 많아요 · %는 클릭률이에요 · 클릭이 몇 회 안 되면 차이는 우연일 수 있어요.' : '진할수록 노출이 많아요.'));
+    return { box, wrap };
+  }
   // 노출과 클릭은 크기가 많이 달라 위아래 두 줄로 나눠 그리고, 날짜와 광고비는 맨 아래에 한 번만 적는다.
   function renderTrend(ctx) {
     const box = $('#adTrend');
@@ -194,8 +228,10 @@
     // 숫자가 길면 좁은 화면에서 겹치지 않게 칸을 넓히고, 상자 안에서 옆으로 밀어 본다(처음에는 최근 쪽).
     chart.classList.toggle('is-wide', buckets.some((b) => `${fmtInt(b.clicks)}회`.length > 5 || fmtShortWon(b.spend).length > 5));
     chart.append(inner);
-    box.replaceChildren(chart, el('p', 'ad-note', `${fmtDate(end)}까지예요(오늘은 빼요) · 날짜 아래 금액은 광고비예요 · 위(노출)와 아래(클릭)는 눈금이 달라요.`));
+    const byRegion = regionTrend(ctx.cur, buckets);
+    box.replaceChildren(chart, el('p', 'ad-note', `${fmtDate(end)}까지예요(오늘은 빼요) · 날짜 아래 금액은 광고비예요 · 위(노출)와 아래(클릭)는 눈금이 달라요.`), byRegion.box);
     chart.scrollLeft = chart.scrollWidth;
+    byRegion.wrap.scrollLeft = byRegion.wrap.scrollWidth;
   }
 
   // ---------- 표 ----------
@@ -501,7 +537,7 @@
     ['#adFrom', '#adTo'].forEach((selector) => $(selector).addEventListener('input', () => { state.filters.from = $('#adFrom').value; state.filters.to = $('#adTo').value; renderAll(); }));
     $('#adNav').addEventListener('click', () => { if (!isMock()) reload(); });
     // 접혀 있을 때는 폭을 알 수 없으니 펼친 뒤에 최근 쪽으로 맞춘다.
-    $('#adTrendWrap').addEventListener('toggle', () => { const chart = $('#adTrend .ad-bars'); if (chart) chart.scrollLeft = chart.scrollWidth; });
+    $('#adTrendWrap').addEventListener('toggle', () => { document.querySelectorAll('#adTrend .ad-bars, #adTrend .table-wrap').forEach((node) => { node.scrollLeft = node.scrollWidth; }); });
     renderAll();
     reload();
   }

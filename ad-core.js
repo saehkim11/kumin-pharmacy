@@ -139,6 +139,20 @@
     return [rangeTo, addDays(todayIso, -1), lastData].sort()[0];
   }
 
+  // 지역 × 기간 표: 기간 묶음(periodBuckets)마다 지역별 노출·클릭·클릭률. 노출 많은 지역부터, 기록 없는 지역은 뺀다.
+  function regionPeriods(rows, buckets) {
+    const regions = [...new Set(rows.map((row) => row.target_region))].map((region) => {
+      const own = rows.filter((row) => row.target_region === region);
+      const cells = buckets.map((bucket) => {
+        const total = summarize(own.filter((row) => row.perf_date >= bucket.from && row.perf_date <= bucket.to));
+        return { impressions: total.impressions, clicks: total.clicks, ctr: total.ctr };
+      });
+      return { region, cells, impressions: cells.reduce((sum, cell) => sum + cell.impressions, 0), clicks: cells.reduce((sum, cell) => sum + cell.clicks, 0) };
+    }).filter((item) => item.impressions || item.clicks).sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks);
+    const max = (key) => Math.max(0, ...regions.flatMap((item) => item.cells.map((cell) => cell[key])));
+    return { rows: regions, maxImpressions: max('impressions'), maxClicks: max('clicks') };
+  }
+
   // ---------- 지역 실험: (집행 지역 전후 변화) - (비교 지역 전후 변화) ----------
   function metricSales(sales, region, from, to, metric) {
     return sales.filter((sale) => {
@@ -432,7 +446,7 @@
   }
 
   return {
-    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, MIN_CLICKS, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd,
+    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, MIN_CLICKS, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare,
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows, buildMockData
   };

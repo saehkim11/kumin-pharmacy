@@ -325,4 +325,24 @@ check('chartEnd: 오늘과 아직 자료가 없는 날은 그래프에서 뺀다
   assert.equal(Ad.chartEnd([], '2026-11-30', '2026-11-30'), null);
 });
 
+check('regionPeriods: 지역 × 기간 표. 노출 많은 지역부터, 기록 없는 지역은 빼고, 칸마다 클릭률을 낸다', () => {
+  const rows = [
+    row({ perf_date: '2026-11-15', target_region: '하남시', impressions: 40, clicks: 1 }),
+    row({ perf_date: '2026-11-22', target_region: '강동구', impressions: 100, clicks: 2 }),
+    row({ perf_date: '2026-11-23', target_region: '강동구', impressions: 50 })
+  ];
+  const buckets = Ad.periodBuckets(rows, { from: '2026-11-15', to: '2026-11-28' });
+  const out = Ad.regionPeriods(rows, buckets);
+  assert.deepEqual(out.rows.map((r) => r.region), ['강동구', '하남시']);
+  assert.deepEqual(out.rows[0].cells.map((c) => [c.impressions, c.clicks, c.ctr]), [[0, 0, null], [150, 2, 2 / 150]]);
+  assert.deepEqual(out.rows[1].cells.map((c) => [c.impressions, c.clicks]), [[40, 1], [0, 0]]);
+  assert.deepEqual([out.maxImpressions, out.maxClicks], [150, 2]);
+});
+
+check('regionPeriods: 기록이 없으면 빈 표', () => {
+  const out = Ad.regionPeriods([], Ad.periodBuckets([], { from: '2026-11-22', to: '2026-11-28' }));
+  assert.deepEqual(out.rows, []);
+  assert.deepEqual([out.maxImpressions, out.maxClicks], [0, 0]);
+});
+
 console.log(`ad-core: ${count}개 통과`);

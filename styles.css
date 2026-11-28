@@ -584,7 +584,12 @@ html[data-theme="dark"] .msg-group-title{color:var(--ink)}html[data-theme="dark"
 .ad-delta{justify-self:start;margin-top:4px;padding:3px 10px;border-radius:999px;background:var(--paper);font-size:13px;font-weight:700;color:var(--muted)}
 .ad-delta.is-up{background:#e5f6ee;color:#14734f}.ad-delta.is-down{background:#fde8e8;color:#9b1c1c}.ad-delta.is-na{background:transparent;border:1px dashed var(--line)}
 .ad-formulas{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}.ad-formulas summary{cursor:pointer;font-size:15px;font-weight:700}.ad-formulas ul{margin:10px 0 0;padding-left:20px;font-size:14px;line-height:1.7}
-.ad-trend{margin-top:12px}.ad-trend-empty{margin:20px 0;color:var(--muted);font-size:15px}
+.ad-trend{margin-top:12px}
+.ad-region-trend{margin-top:22px;border-top:1px solid var(--line);padding-top:6px}.ad-region-trend h4{margin:10px 0 4px;font-size:17px}.ad-region-trend .msg-choices{margin-bottom:10px}
+.ad-table.ad-heat{min-width:520px}.ad-heat th span{display:inline-block}.ad-table.ad-heat th,.ad-table.ad-heat td{text-align:center}.ad-table.ad-heat th:first-child,.ad-table.ad-heat td:first-child{text-align:left}
+.ad-table.ad-heat td[style*="--heat"]{background:rgba(47,111,237,calc(.1 + var(--heat) * .55))}.ad-table.ad-heat.is-click td[style*="--heat"]{background:rgba(15,157,122,calc(.1 + var(--heat) * .55))}
+.ad-heat-value{display:block;font-weight:700}.ad-heat td .ad-bar-rate{display:block;color:inherit}
+@media (max-width:600px){.ad-table.ad-heat{min-width:0;width:100%}.ad-table.ad-heat th,.ad-table.ad-heat td{padding:8px 2px;font-size:12px}.ad-heat th span{display:block}}.ad-trend-empty{margin:20px 0;color:var(--muted);font-size:15px}
 .ad-key{display:flex;align-items:center;gap:7px;margin:14px 0 4px;font-size:15px;font-weight:800;position:sticky;left:0}.ad-key::before{content:"";width:14px;height:14px;border-radius:3px;background:var(--bar)}
 .ad-key.is-view,.ad-bar.is-view{--bar:#2f6fed}.ad-key.is-click,.ad-bar.is-click{--bar:#0f9d7a}
 .ad-bars{overflow-x:auto;padding-bottom:4px}.ad-bars-inner{display:flex;flex-direction:column;min-width:min-content}
