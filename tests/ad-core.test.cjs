@@ -273,4 +273,40 @@ check('experimentDailyIncremental: 하루 값의 합이 실험 전체 증분 매
   assert.equal(Ad.experimentDailyIncremental({ ...exp, metric: 'visits' }, sales, TODAY), null);
 });
 
+check('rankRegions: 클릭률 높은 순으로 정렬하고 광고 없는 지역은 따로 뺀다', () => {
+  const g = (key, impressions, clicks, spend) => ({ key, impressions, clicks, spend, ctr: Ad.ratio(clicks, impressions), cpc: Ad.ratio(spend, clicks) });
+  const out = Ad.rankRegions([g('강동구', 304, 5, 450), g('성남시', 0, 0, 0), g('구리시', 64, 3, 280), g('하남시', 160, 1, 100), g('광주시', 0, 0, 0)], 'ctr');
+  assert.deepEqual(out.active.map((r) => r.key), ['구리시', '강동구', '하남시']);
+  assert.deepEqual(out.idle, ['성남시', '광주시']);
+});
+
+check('rankRegions: 기본은 클릭 많은 순(같으면 클릭률), 매출 순은 직접 매출(같으면 클릭)', () => {
+  const g = (key, impressions, clicks, directRevenue) => ({ key, impressions, clicks, spend: clicks * 90, ctr: Ad.ratio(clicks, impressions), directRevenue });
+  const list = [g('남양주시', 142, 3, 0), g('강동구', 304, 5, 10000), g('구리시', 64, 3, null), g('하남시', 160, 1, 30000)];
+  assert.deepEqual(Ad.rankRegions(list).active.map((r) => r.key), ['강동구', '구리시', '남양주시', '하남시']);
+  assert.deepEqual(Ad.rankRegions(list, 'revenue').active.map((r) => r.key), ['하남시', '강동구', '구리시', '남양주시']);
+});
+
+check('rankRegions: 클릭 10회 미만은 참고만, 클릭률 막대는 가장 높은 지역이 1', () => {
+  const out = Ad.rankRegions([{ key: 'a', impressions: 100, clicks: 10, spend: 900, ctr: 0.1 }, { key: 'b', impressions: 100, clicks: 5, spend: 450, ctr: 0.05 }, { key: 'c', impressions: 0, clicks: 0, spend: 100, ctr: null }]);
+  assert.deepEqual(out.active.map((r) => [r.key, r.lowSample, r.share]), [['a', false, 1], ['b', true, 0.5], ['c', true, 0]]);
+  assert.deepEqual(out.idle, []);
+});
+
+check('previousCovered: 이전 기간 시작일부터 기록이 있는 매체일 때만 비교한다', () => {
+  const rows = [row({ platform: 'daangn', perf_date: '2026-10-29' }), row({ platform: 'daangn', perf_date: '2026-11-20' })];
+  const cur = [rows[1]];
+  assert.equal(Ad.previousCovered(rows, cur, { from: '2026-09-30', to: '2026-10-29' }), false); // 이전 기간 중 하루만 있음
+  assert.equal(Ad.previousCovered(rows, cur, { from: '2026-10-29', to: '2026-11-09' }), true);
+  assert.equal(Ad.previousCovered(rows, [], { from: '2026-10-29', to: '2026-11-09' }), false);
+  const naver = row({ platform: 'naver', perf_date: '2026-11-18' }); // 방금 시작한 매체가 섞이면 비교하지 않는다
+  assert.equal(Ad.previousCovered([...rows, naver], [rows[1], naver], { from: '2026-10-29', to: '2026-11-09' }), false);
+});
+
+check('slotInfo: 시간대 구분이 있는 줄이 있는지, 구분 없는 광고비는 얼마인지', () => {
+  assert.deepEqual(Ad.slotInfo([row({ spend: 100 }), row({ spend: 50 })]), { known: false, unknownSpend: 150 });
+  assert.deepEqual(Ad.slotInfo([row({ spend: 100 }), row({ spend: 70, time_slot: 'lunch' })]), { known: true, unknownSpend: 100 });
+  assert.deepEqual(Ad.slotInfo([]), { known: false, unknownSpend: 0 });
+});
+
 console.log(`ad-core: ${count}개 통과`);

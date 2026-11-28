@@ -13,6 +13,7 @@
   const MIN_SALES_PER_WINDOW = 5; // 지역 실험: 지역·구간마다 이만큼의 매출 기록이 있어야 계산한다
   const MIN_SAMPLE = 5; // 직접 전환이 이보다 적으면 "표본이 적다"고 안내한다
   const NO_CONVERSION_SPEND = 20000; // 전환 없이 이만큼 쓰면 알려 준다
+  const MIN_CLICKS = 10; // 클릭이 이보다 적은 지역의 순위는 참고만
 
   const platformLabel = (value) => PLATFORM_LABELS[value] || value || '';
   const slotLabel = (value) => SLOT_LABELS[value] || value || '';
@@ -93,6 +94,36 @@
     const groups = new Map();
     rows.forEach((row) => { const key = keyFn(row); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(row); });
     return [...groups.entries()].map(([key, list]) => ({ key, ...summarize(list) })).sort((a, b) => b.spend - a.spend || String(a.key).localeCompare(String(b.key), 'ko'));
+  }
+
+  // 지역별 표: 기본은 클릭 많은 순. 노출·클릭·광고비가 모두 0인 지역은 따로 알려 준다.
+  const REGION_SORTS = {
+    clicks: (a, b) => b.clicks - a.clicks || (b.ctr ?? -1) - (a.ctr ?? -1),
+    ctr: (a, b) => (b.ctr ?? -1) - (a.ctr ?? -1) || b.clicks - a.clicks,
+    revenue: (a, b) => (b.directRevenue || 0) - (a.directRevenue || 0) || REGION_SORTS.clicks(a, b)
+  };
+  function rankRegions(groups, sortKey = 'clicks') {
+    const isIdle = (g) => !g.impressions && !g.clicks && !g.spend;
+    const list = groups.filter((g) => !isIdle(g)).sort(REGION_SORTS[sortKey] || REGION_SORTS.clicks);
+    const top = Math.max(...list.map((g) => g.ctr || 0), 0);
+    return {
+      active: list.map((g) => ({ ...g, lowSample: g.clicks < MIN_CLICKS, share: top ? (g.ctr || 0) / top : 0 })),
+      idle: groups.filter(isIdle).map((g) => g.key)
+    };
+  }
+
+  // 증감률은 이번 기간에 나온 매체가 모두 이전 기간 첫날부터 기록돼 있을 때만 믿을 수 있다.
+  function previousCovered(allRows, currentRows, prevRange) {
+    const platforms = [...new Set(currentRows.map((row) => row.platform))];
+    return platforms.length > 0 && platforms.every((platform) => allRows.some((row) => row.platform === platform && row.perf_date <= prevRange.from));
+  }
+
+  // 시간대 구분 없이('all') 받은 광고 기록은 시간대 표에 나눌 수 없다.
+  function slotInfo(rows) {
+    return {
+      known: rows.some((row) => row.time_slot && row.time_slot !== 'all'),
+      unknownSpend: rows.reduce((sum, row) => sum + (!row.time_slot || row.time_slot === 'all' ? Number(row.spend) || 0 : 0), 0)
+    };
   }
 
   // ---------- 지역 실험: (집행 지역 전후 변화) - (비교 지역 전후 변화) ----------
@@ -388,7 +419,7 @@
   }
 
   return {
-    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE,
+    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, MIN_CLICKS, CSV_TEMPLATE, rankRegions, previousCovered, slotInfo,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare,
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows, buildMockData
   };

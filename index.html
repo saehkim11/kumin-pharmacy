@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>pharmacy management</title>
-    <link rel="stylesheet" href="styles.css?v=20261114f" />
+    <link rel="stylesheet" href="styles.css?v=20261128b" />
     <link rel="stylesheet" href="structure-map.css?v=20261114f" />
   </head>
   <body>
@@ -335,7 +335,7 @@
 
           <section class="panel ad-block"><p class="eyebrow">TREND</p><h3>날짜별 추이</h3><div class="ad-trend" id="adTrend"></div></section>
           <section class="panel ad-block"><p class="eyebrow">MEDIA</p><h3>매체별 비교</h3><div class="table-wrap"><table class="ad-table" id="adPlatformTable"></table></div><p class="ad-note">※ CTR = 클릭수 ÷ 노출수 · CPC = 클릭 1회당 광고비 · 유입 행동 = 문의 + 전화 + 길찾기 + 쿠폰 사용 · 직접 ROAS = 직접 확인 매출 ÷ 광고비</p></section>
-          <section class="panel ad-block"><p class="eyebrow">REGION</p><h3>지역별 효율</h3><div class="table-wrap"><table class="ad-table" id="adRegionTable"></table></div><p class="ad-note">※ 문의 / 길찾기 = 광고를 보고 문의한 횟수 / 약국 길찾기를 누른 횟수(방문하려는 신호이고, 실제 방문과 같지는 않아요) · 직접 매출 = 판매 화면에서 "직접 확인"으로 표시한 광고 매출 · 증분 매출 = 광고하지 않은 비교 지역의 변화를 뺀, 광고로 더 늘었다고 추정되는 매출(지역 실험과 유입지역 기록이 쌓여야 계산돼요) · 증분 ROAS = 증분 매출 ÷ 광고비 · 판단 상태는 참고용 관찰이에요.</p></section>
+          <section class="panel ad-block"><p class="eyebrow">REGION</p><h3>지역별 효율</h3><div class="msg-choices" id="adRegionSort" role="group" aria-label="지역 정렬 순서"></div><p class="ad-note" id="adRegionSortNote">매출 순은 판매 화면의 "광고로 오셨나요?" 기록이 쌓이면 누를 수 있어요.</p><div class="table-wrap"><table class="ad-table" id="adRegionTable"></table></div><p class="ad-note" id="adRegionIdle" hidden></p><p class="ad-note">※ 클릭률 = 클릭 ÷ 노출 · "참고만"은 클릭이 10회 미만이라 순서가 우연일 수 있다는 뜻이에요 · 문의·매출·증분 칸은 기록이 생기면 나타나요(직접 매출 = 판매 화면에서 "직접 확인"으로 표시한 광고 매출, 증분 매출 = 비교 지역의 변화를 뺀 추정 매출).</p></section>
           <section class="panel ad-block">
             <p class="eyebrow">CAMPAIGN</p><h3>캠페인·키워드·소재별</h3>
             <div class="msg-choices" id="adCampaignView" role="group" aria-label="보는 단위"></div>
@@ -343,7 +343,7 @@
             <p class="msg-hint" id="adCampaignNote"></p>
             <p class="ad-note">※ 전환 = 매체가 집계한 전환 수 · ROAS = 직접 매출 ÷ 광고비</p>
           </section>
-          <section class="panel ad-block"><p class="eyebrow">TIME</p><h3>시간대별</h3><div class="table-wrap"><table class="ad-table" id="adSlotTable"></table></div><p class="ad-note">※ 직접 확인 매출의 시간대는 판매 등록 시각(한국 시간) 기준이에요 · 주말은 토·일 전체라 다른 시간대와 겹쳐서 셈해요 · 오전 9시 전과 저녁 8시 30분 이후는 표에 없어요.</p></section>
+          <section class="panel ad-block"><p class="eyebrow">TIME</p><h3>시간대별</h3><div class="table-wrap"><table class="ad-table" id="adSlotTable"></table></div><p class="ad-note" id="adSlotUnknown" hidden></p><p class="ad-note">※ 직접 확인 매출의 시간대는 판매 등록 시각(한국 시간) 기준이에요 · 주말은 토·일 전체라 다른 시간대와 겹쳐서 셈해요 · 오전 9시 전과 저녁 8시 30분 이후는 표에 없어요.</p></section>
           <section class="panel ad-block"><p class="eyebrow">CHECK</p><h3>주의 필요</h3><p class="msg-hint">데이터에서 눈에 띄는 점만 적었어요. 결정은 기간을 더 두고 확인한 뒤에 해 주세요.</p><ul class="ad-insights" id="adInsights"></ul><p class="empty-message" id="adInsightsEmpty" hidden>지금은 눈에 띄는 점이 없어요.</p></section>
 
           <section class="panel ad-block" id="adExperiments">
@@ -630,11 +630,11 @@
       <p class="form-message" id="newPetFormMessage"></p>
     </dialog>
     <script src="config.js"></script>
-    <script src="qr-code.js?v=20261123k"></script>
-    <script src="messaging-core.js?v=20261123k"></script>
-    <script src="ad-core.js?v=20261123k"></script>
-    <script src="ad-api.js?v=20261123k"></script>
-    <script src="app.js?v=20261123k"></script>
-    <script src="ad-view.js?v=20261123k"></script>
+    <script src="qr-code.js?v=20261128b"></script>
+    <script src="messaging-core.js?v=20261128b"></script>
+    <script src="ad-core.js?v=20261128b"></script>
+    <script src="ad-api.js?v=20261128b"></script>
+    <script src="app.js?v=20261128b"></script>
+    <script src="ad-view.js?v=20261128b"></script>
   </body>
 </html>
