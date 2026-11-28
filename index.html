@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>pharmacy management</title>
-    <link rel="stylesheet" href="styles.css?v=20261128b" />
+    <link rel="stylesheet" href="styles.css?v=20261128f" />
     <link rel="stylesheet" href="structure-map.css?v=20261114f" />
   </head>
   <body>
@@ -302,53 +302,25 @@
 
         <section class="view" id="adEfficiency">
           <section class="panel ad-top">
-            <p class="eyebrow">광고 효율 · 관리자 전용</p><h2>광고 효율</h2>
-            <p class="empty-message">네이버 검색광고와 당근 광고가 실제 매출·방문·문의로 이어지는지 확인하는 화면이에요. 클릭 수가 아니라 "쓴 돈 대비 얼마나 돌아왔는지"를 봅니다.</p>
             <div class="ad-mode" id="adMode" role="status"></div>
             <div class="ad-filters">
               <div class="ad-filter"><span class="msg-label">기간</span><div class="msg-choices" id="adFilterPeriod" role="group" aria-label="기간"></div>
                 <div class="ad-custom" id="adCustom" hidden><input id="adFrom" type="date" aria-label="시작일" /> <span>~</span> <input id="adTo" type="date" aria-label="끝일" /><p class="msg-warning" id="adCustomWarn" hidden>시작일이 끝일보다 늦어요.</p></div></div>
               <div class="ad-filter"><span class="msg-label">매체</span><div class="msg-choices" id="adFilterPlatform" role="group" aria-label="매체"></div></div>
-              <div class="ad-filter"><span class="msg-label">지역</span><div class="msg-choices" id="adFilterRegion" role="group" aria-label="지역"></div></div>
-              <div class="ad-filter ad-filter-inline"><label class="msg-label" for="adFilterCampaign">캠페인</label><select id="adFilterCampaign"><option value="">전체</option></select></div>
-              <div class="ad-filter"><span class="msg-label">시간대</span><div class="msg-choices" id="adFilterSlot" role="group" aria-label="시간대"></div></div>
             </div>
-            <p class="msg-hint" id="adSource" aria-live="polite"></p>
-            <p class="msg-hint" id="adFilterNote" hidden>캠페인·시간대 조건을 고르면 광고 지표만 그 조건으로 나뉘어요. 매출은 캠페인 단위로 나눌 수 없어서 "—"로 보여요.</p>
           </section>
 
-          <section class="panel ad-block">
-            <div class="ad-kpi" id="adKpi"></div>
-            <details class="ad-formulas">
-              <summary>계산 기준 보기</summary>
-              <ul>
-                <li><b>CTR(클릭률)</b> = 클릭수 ÷ 노출수</li>
-                <li><b>CPC</b> = 광고비 ÷ 클릭수</li>
-                <li><b>직접 CPA</b> = 광고비 ÷ 직접 확인된 전환(판매) 수</li>
-                <li><b>직접 ROAS</b> = 광고코드로 직접 확인된 매출 ÷ 광고비. 판매 화면에서 "직접 확인"으로 표시한 매출만 넣어요. 직원이 추정한 매출은 따로 참고로만 보여요.</li>
-                <li><b>증분 매출</b> = (광고한 지역의 시작 전후 매출 변화) − (광고하지 않은 비교 지역의 같은 기간 매출 변화). 광고가 없었어도 늘었을 매출을 빼려는 계산이에요.</li>
-                <li><b>증분 ROAS</b> = 증분 매출 ÷ 광고비</li>
-                <li>비교 지역과 지역별 매출 기록이 충분하지 않으면 숫자를 만들지 않고 "측정 준비 중"이라고 보여요. 증분 값은 추정치이며 정확한 인과 효과를 보장하지 않아요.</li>
-              </ul>
-            </details>
-          </section>
+          <section class="panel ad-block"><div class="ad-kpi" id="adKpi"></div></section>
 
-          <section class="panel ad-block"><p class="eyebrow">TREND</p><h3>날짜별 추이</h3><div class="ad-trend" id="adTrend"></div></section>
-          <section class="panel ad-block"><p class="eyebrow">MEDIA</p><h3>매체별 비교</h3><div class="table-wrap"><table class="ad-table" id="adPlatformTable"></table></div><p class="ad-note">※ CTR = 클릭수 ÷ 노출수 · CPC = 클릭 1회당 광고비 · 유입 행동 = 문의 + 전화 + 길찾기 + 쿠폰 사용 · 직접 ROAS = 직접 확인 매출 ÷ 광고비</p></section>
-          <section class="panel ad-block"><p class="eyebrow">REGION</p><h3>지역별 효율</h3><div class="msg-choices" id="adRegionSort" role="group" aria-label="지역 정렬 순서"></div><p class="ad-note" id="adRegionSortNote">매출 순은 판매 화면의 "광고로 오셨나요?" 기록이 쌓이면 누를 수 있어요.</p><div class="table-wrap"><table class="ad-table" id="adRegionTable"></table></div><p class="ad-note" id="adRegionIdle" hidden></p><p class="ad-note">※ 클릭률 = 클릭 ÷ 노출 · "참고만"은 클릭이 10회 미만이라 순서가 우연일 수 있다는 뜻이에요 · 문의·매출·증분 칸은 기록이 생기면 나타나요(직접 매출 = 판매 화면에서 "직접 확인"으로 표시한 광고 매출, 증분 매출 = 비교 지역의 변화를 뺀 추정 매출).</p></section>
-          <section class="panel ad-block">
-            <p class="eyebrow">CAMPAIGN</p><h3>캠페인·키워드·소재별</h3>
-            <div class="msg-choices" id="adCampaignView" role="group" aria-label="보는 단위"></div>
-            <div class="table-wrap"><table class="ad-table" id="adCampaignTable"></table></div>
-            <p class="msg-hint" id="adCampaignNote"></p>
-            <p class="ad-note">※ 전환 = 매체가 집계한 전환 수 · ROAS = 직접 매출 ÷ 광고비</p>
-          </section>
-          <section class="panel ad-block"><p class="eyebrow">TIME</p><h3>시간대별</h3><div class="table-wrap"><table class="ad-table" id="adSlotTable"></table></div><p class="ad-note" id="adSlotUnknown" hidden></p><p class="ad-note">※ 직접 확인 매출의 시간대는 판매 등록 시각(한국 시간) 기준이에요 · 주말은 토·일 전체라 다른 시간대와 겹쳐서 셈해요 · 오전 9시 전과 저녁 8시 30분 이후는 표에 없어요.</p></section>
-          <section class="panel ad-block"><p class="eyebrow">CHECK</p><h3>주의 필요</h3><p class="msg-hint">데이터에서 눈에 띄는 점만 적었어요. 결정은 기간을 더 두고 확인한 뒤에 해 주세요.</p><ul class="ad-insights" id="adInsights"></ul><p class="empty-message" id="adInsightsEmpty" hidden>지금은 눈에 띄는 점이 없어요.</p></section>
+          <section class="panel ad-block"><h3>지역별 효율</h3><div class="msg-choices" id="adRegionSort" role="group" aria-label="지역 정렬 순서"></div><p class="ad-note" id="adRegionSortNote">매출 순은 판매 화면의 "광고로 오셨나요?" 기록이 쌓이면 누를 수 있어요.</p><div class="table-wrap"><table class="ad-table" id="adRegionTable"></table></div><p class="ad-note" id="adRegionIdle" hidden></p><p class="ad-note">클릭률 = 클릭 ÷ 노출 · "참고만"은 클릭이 10회 미만이에요.</p></section>
 
-          <section class="panel ad-block" id="adExperiments">
-            <p class="eyebrow">EXPERIMENT</p><h3>지역 실험</h3>
-            <p class="msg-hint">한 지역에만 광고를 하고, 하지 않은 비슷한 지역과 매출이 어떻게 달라지는지 비교해요. 매출 비교는 판매 화면의 "광고로 오셨나요?"에서 입력한 유입지역을 써요.</p>
+          <section class="panel ad-block" id="adInsightsSection" hidden><h3>주의 필요</h3><ul class="ad-insights" id="adInsights"></ul></section>
+
+          <details class="panel ad-block ad-fold" id="adTrendWrap"><summary>날짜별 추이</summary><div class="ad-trend" id="adTrend"></div></details>
+
+          <details class="panel ad-block ad-fold" id="adExperiments">
+            <summary>지역 실험</summary>
+            <p class="msg-hint">광고한 지역과 광고하지 않은 지역의 매출 변화를 비교해요.</p>
             <div id="adExperimentList"></div>
             <details class="ad-form-details" id="adExperimentFormWrap">
               <summary>새 실험 만들기</summary>
@@ -367,45 +339,12 @@
                 <button class="login-button" id="adExpSave" type="submit">실험 저장</button>
               </form>
             </details>
-          </section>
+          </details>
 
           <section class="panel ad-block" id="adEntry">
-            <p class="eyebrow">DATA</p><h3>광고 데이터 넣기</h3>
-            <p class="msg-hint" id="adEntryLocked" hidden>예시 데이터를 보는 중에는 저장할 수 없어요. 위에서 "실제 데이터 보기"로 돌아와 주세요.</p>
-            <details class="ad-form-details" open>
-              <summary>A. 직접 입력</summary>
-              <form class="ad-form" id="adManualForm" autocomplete="off">
-                <div class="ad-form-row"><div><label for="adManDate">날짜</label><input id="adManDate" type="date" required /></div></div>
-                <span class="msg-label">매체</span><div class="msg-choices" id="adManPlatform" role="group" aria-label="매체"></div>
-                <label for="adManCampaign">캠페인명</label><input id="adManCampaign" type="text" required maxlength="80" />
-                <div class="msg-choices" id="adManCampaignChips" aria-label="최근 캠페인"></div>
-                <label for="adManGroup">광고그룹 또는 소재·키워드 (선택)</label><input id="adManGroup" type="text" maxlength="80" />
-                <span class="msg-label">타겟 지역</span><div class="msg-choices" id="adManRegion" role="group" aria-label="타겟 지역"></div>
-                <span class="msg-label">시간대 (모르면 전체)</span><div class="msg-choices" id="adManSlot" role="group" aria-label="시간대"></div>
-                <div class="ad-form-grid" id="adManNumbers"></div>
-                <label for="adManMemo">메모 (선택)</label><input id="adManMemo" type="text" maxlength="200" />
-                <p class="msg-warning" id="adManWarn" hidden></p>
-                <div class="ad-confirm" id="adManConfirm" hidden><p>같은 날짜·매체·캠페인·지역 기록이 이미 있어요. 입력한 값으로 바꿀까요?</p><div class="msg-choices"><button class="msg-choice" id="adManConfirmYes" type="button">바꿀게요</button><button class="msg-choice" id="adManConfirmNo" type="button">그대로 둘게요</button></div></div>
-                <button class="login-button" id="adManSave" type="submit">저장</button>
-                <p class="msg-hint" id="adManMsg" role="status"></p>
-              </form>
-            </details>
-            <details class="ad-form-details">
-              <summary>B. CSV 파일 올리기</summary>
-              <div class="ad-csv">
-                <ol class="ad-steps">
-                  <li>[템플릿 내려받기]를 눌러 열 이름이 맞는 파일을 받아요.</li>
-                  <li>첫 줄(열 이름)은 그대로 두고 아래에 광고 데이터를 써요. 필수: 날짜·매체(네이버/당근)·캠페인명·지역.</li>
-                  <li>같은 <b>날짜+매체+캠페인+광고그룹+소재/키워드+지역+시간대</b>가 이미 있으면 "갱신"으로 보여 주고, 확인을 눌러야 바뀌어요. 지우지는 않아요.</li>
-                </ol>
-                <div class="msg-choices"><button class="msg-choice" id="adCsvTemplate" type="button">템플릿 내려받기</button><label class="msg-choice ad-file-label" for="adCsvFile">CSV 파일 고르기</label><input id="adCsvFile" type="file" accept=".csv,text/csv" hidden /></div>
-                <div class="ad-csv-result" id="adCsvResult" aria-live="polite" hidden></div>
-              </div>
-            </details>
-            <details class="ad-form-details">
-              <summary>C. API 연결 상태</summary>
-              <div class="ad-api" id="adApiStatus"></div>
-            </details>
+            <h3>광고 데이터 가져오기</h3>
+            <div class="ad-api" id="adApiStatus"></div>
+            <div class="msg-choices" id="adDemoSlot"></div>
           </section>
         </section>
 
@@ -630,11 +569,11 @@
       <p class="form-message" id="newPetFormMessage"></p>
     </dialog>
     <script src="config.js"></script>
-    <script src="qr-code.js?v=20261128b"></script>
-    <script src="messaging-core.js?v=20261128b"></script>
-    <script src="ad-core.js?v=20261128b"></script>
-    <script src="ad-api.js?v=20261128b"></script>
-    <script src="app.js?v=20261128b"></script>
-    <script src="ad-view.js?v=20261128b"></script>
+    <script src="qr-code.js?v=20261128f"></script>
+    <script src="messaging-core.js?v=20261128f"></script>
+    <script src="ad-core.js?v=20261128f"></script>
+    <script src="ad-api.js?v=20261128f"></script>
+    <script src="app.js?v=20261128f"></script>
+    <script src="ad-view.js?v=20261128f"></script>
   </body>
 </html>

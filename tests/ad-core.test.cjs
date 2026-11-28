@@ -303,10 +303,4 @@ check('previousCovered: 이전 기간 시작일부터 기록이 있는 매체일
   assert.equal(Ad.previousCovered([...rows, naver], [rows[1], naver], { from: '2026-10-29', to: '2026-11-09' }), false);
 });
 
-check('slotInfo: 시간대 구분이 있는 줄이 있는지, 구분 없는 광고비는 얼마인지', () => {
-  assert.deepEqual(Ad.slotInfo([row({ spend: 100 }), row({ spend: 50 })]), { known: false, unknownSpend: 150 });
-  assert.deepEqual(Ad.slotInfo([row({ spend: 100 }), row({ spend: 70, time_slot: 'lunch' })]), { known: true, unknownSpend: 100 });
-  assert.deepEqual(Ad.slotInfo([]), { known: false, unknownSpend: 0 });
-});
-
 console.log(`ad-core: ${count}개 통과`);

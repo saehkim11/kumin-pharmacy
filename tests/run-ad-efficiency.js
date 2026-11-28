@@ -48,7 +48,7 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
   const server = spawn('python', ['-m', 'http.server', '4180', '--bind', '127.0.0.1'], { stdio: 'ignore' });
   await wait(`${BASE}/`);
   const browser = await chromium.launch();
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage(); watch(page);
   // 서버 함수는 설치됐지만 네이버 키가 아직 없는 상태를 흉내 낸다(실제 서버·네이버에는 요청하지 않는다).
   await page.route('**/functions/v1/ad-sync-naver', (route) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ connected: false, message: '네이버 키가 아직 등록되지 않았어요.' }) }));
@@ -58,7 +58,7 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
 
     await step('관리자: "광고 효율" 메뉴가 보이고 화면이 열린다', async () => {
       await openAd(page);
-      assert.ok(await page.locator('#adEfficiency h2').innerText().then((t) => t.includes('광고 효율')));
+      assert.ok(await page.locator('#adFilterPlatform').isVisible());
     });
 
     const realCount = await apiJson(page, 'ad_performance?select=id&limit=1');
@@ -66,17 +66,18 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
       if ((realCount.body || []).length) return console.log('     (실제 광고 데이터가 이미 있어 건너뜀)');
       assert.ok((await page.locator('#adMode').innerText()).includes('아직 입력된 광고 데이터가 없어요'));
       assert.ok(await page.locator('#adMockOn').isVisible());
-      assert.ok((await kpiText(page)).includes('측정 준비 중')); // 증분은 숫자를 만들지 않는다
+      assert.strictEqual(await page.locator('#adKpi .ad-kpi-card').count(), 3); // 값이 없는 칸은 보이지 않는다
     });
 
-    await step('예시 데이터: 눈에 띄는 안내, KPI 6개, 추이 4개, 지역 7줄, 매체 2줄', async () => {
+    await step('예시 데이터: 눈에 띄는 안내, KPI 6개, 접힌 추이 2개, 지역 7줄', async () => {
       await page.click('#adMockOn');
       assert.ok((await page.locator('#adMode').innerText()).includes('예시 데이터'));
       assert.strictEqual(await page.locator('#adKpi .ad-kpi-card').count(), 6);
-      assert.strictEqual(await page.locator('#adTrend .ad-trend-card').count(), 4);
+      assert.strictEqual(await page.locator('#adTrend .ad-trend-card').count(), 2);
       assert.strictEqual(await page.locator('#adRegionTable tbody tr').count(), 7);
-      assert.strictEqual(await page.locator('#adPlatformTable tbody tr').count(), 2);
-      assert.ok((await page.locator('#adSource').innerText()).includes('예시'));
+      assert.strictEqual(await page.locator('#adTrendWrap').getAttribute('open'), null);
+      assert.strictEqual(await page.locator('#adExperiments').getAttribute('open'), null);
+      await page.click('#adExperiments > summary');
     });
 
     await step('예시 데이터: 계산 가능한 실험은 증분 매출·증분 ROAS를 보이고, 비교 지역 없는 실험은 이유를 알려 준다', async () => {
@@ -92,20 +93,11 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
       assert.ok(!/보장|반드시|최저가|치료|추천/.test(text));
     });
 
-    await step('필터: 지역·매체·캠페인·기간을 바꾸면 표가 바뀌고, 잘못된 기간은 막는다', async () => {
-      await page.click('#adFilterRegion >> text=하남시');
-      const dim = await page.locator('#adRegionTable tbody tr.is-dim').count();
-      assert.strictEqual(dim, 6);
-      await page.click('#adFilterRegion >> text=전체');
+    await step('필터: 매체·기간을 바꾸면 값이 바뀌고, 잘못된 기간은 막는다', async () => {
+      const both = await kpiText(page);
       await page.click('#adFilterPlatform >> text=당근');
-      assert.strictEqual(await page.locator('#adPlatformTable tbody tr').first().getAttribute('class'), 'is-dim');
-      await page.click('#adFilterPlatform >> text=전체');
-      const options = await page.locator('#adFilterCampaign option').count();
-      assert.ok(options >= 3);
-      await page.selectOption('#adFilterCampaign', { index: 1 });
-      assert.ok(await page.locator('#adFilterNote').isVisible());
-      assert.ok((await kpiText(page)).includes('캠페인·시간대로는 나눌 수 없어요'));
-      await page.selectOption('#adFilterCampaign', '');
+      assert.notStrictEqual(await kpiText(page), both);
+      await page.click('#adFilterPlatform >> text=둘 다');
       await page.click('#adFilterPeriod >> text=사용자 지정');
       await page.fill('#adFrom', daysAgo(1)); await page.fill('#adTo', daysAgo(5));
       assert.ok(await page.locator('#adCustomWarn').isVisible());
@@ -115,101 +107,10 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
       await page.click('#adFilterPeriod >> text=최근 30일');
     });
 
-    await step('예시 데이터를 보는 중에는 저장할 수 없다고 알려 준다', async () => {
-      assert.ok(await page.locator('#adEntryLocked').isVisible());
-      assert.ok(await page.locator('#adManSave').isDisabled());
-    });
-
-    await step('실제 데이터로 돌아오면 입력 폼이 다시 열린다', async () => {
+    await step('실제 데이터로 돌아온다 · 캠페인 표와 직접 입력·CSV 칸은 없다', async () => {
       await page.click('#adMockOff');
-      assert.ok(!(await page.locator('#adMode').innerText()).includes('예시 데이터예요'));
-      assert.ok(!(await page.locator('#adManSave').isDisabled()));
-    });
-
-    const spendText = '12,345원';
-    await step('직접 입력: 저장하면 DB에 들어가고 KPI·표·그래프가 바로 바뀐다', async () => {
-      await page.fill('#adManCampaign', `${TEST_PREFIX}직접입력`);
-      await page.click('#adManPlatform >> text=네이버 검색광고');
-      await page.click('#adManRegion >> text=하남시');
-      await page.fill('#adMan_impressions', '1,000'); await page.fill('#adMan_clicks', '50'); await page.fill('#adMan_spend', '12,345');
-      await page.fill('#adMan_conversions', '2'); await page.fill('#adMan_directions', '3');
-      await page.click('#adManSave');
-      await page.waitForFunction(() => document.querySelector('#adManMsg')?.textContent.includes('저장했어요'), { timeout: 15000 });
-      assert.ok((await kpiText(page)).includes(spendText));
-      assert.ok((await page.locator('#adRegionTable tbody tr', { hasText: '하남시' }).innerText()).includes(spendText));
-      const db = await apiJson(page, `ad_performance?select=spend,clicks,source_type&campaign_name=eq.${encodeURIComponent(`${TEST_PREFIX}직접입력`)}`);
-      assert.strictEqual(db.body.length, 1); assert.strictEqual(Number(db.body[0].spend), 12345); assert.strictEqual(db.body[0].source_type, 'manual');
-      assert.ok((await page.locator('#adSource').innerText()).includes('직접 입력 1건'));
-    });
-
-    await step('직접 입력: 같은 키는 바로 덮어쓰지 않고 확인을 묻고, [그대로 둘게요]면 값이 그대로다', async () => {
-      await page.fill('#adManCampaign', `${TEST_PREFIX}직접입력`);
-      await page.click('#adManRegion >> text=하남시');
-      await page.fill('#adMan_spend', '99,999');
-      await page.click('#adManSave');
-      assert.ok(await page.locator('#adManConfirm').isVisible());
-      await page.click('#adManConfirmNo');
-      const db = await apiJson(page, `ad_performance?select=spend&campaign_name=eq.${encodeURIComponent(`${TEST_PREFIX}직접입력`)}`);
-      assert.strictEqual(Number(db.body[0].spend), 12345);
-    });
-
-    await step('직접 입력: [바꿀게요]를 누르면 그때만 값이 바뀌고 줄은 늘지 않는다', async () => {
-      await page.fill('#adMan_spend', '20,000');
-      await page.click('#adManSave');
-      await page.click('#adManConfirmYes');
-      await page.waitForFunction(() => document.querySelector('#adManMsg')?.textContent.includes('저장했어요'), { timeout: 15000 });
-      const db = await apiJson(page, `ad_performance?select=spend&campaign_name=eq.${encodeURIComponent(`${TEST_PREFIX}직접입력`)}`);
-      assert.strictEqual(db.body.length, 1); assert.strictEqual(Number(db.body[0].spend), 20000);
-    });
-
-    await step('직접 입력 오류: 숫자가 아니거나 클릭이 노출보다 많거나 지역이 없으면 이유를 알려 준다', async () => {
-      await page.fill('#adManCampaign', `${TEST_PREFIX}오류`);
-      await page.fill('#adMan_clicks', 'abc'); await page.click('#adManSave');
-      assert.ok((await page.locator('#adManWarn').innerText()).includes('숫자'));
-      await page.fill('#adMan_clicks', '500'); await page.fill('#adMan_impressions', '100'); await page.click('#adManSave');
-      assert.ok((await page.locator('#adManWarn').innerText()).includes('노출수'));
-      await page.fill('#adMan_impressions', '1000'); await page.fill('#adMan_clicks', '5');
-      await page.evaluate(() => document.querySelectorAll('#adManRegion .msg-choice').forEach((b) => b.setAttribute('aria-pressed', 'false')));
-      const none = await apiJson(page, `ad_performance?select=id&campaign_name=eq.${encodeURIComponent(`${TEST_PREFIX}오류`)}`);
-      assert.strictEqual(none.body.length, 0);
-    });
-
-    const csvName = `${TEST_PREFIX}CSV캠페인`;
-    const csv = (spend) => Buffer.from(`﻿날짜,매체,캠페인명,광고그룹,소재/키워드,지역,시간대,노출수,클릭수,광고비,문의수,전화클릭,길찾기,쿠폰사용,전환수\r\n${daysAgo(2)},당근,${csvName},그룹,소재1,강동구,저녁,2000,30,${spend},1,0,4,0,1\r\n${daysAgo(3)},네이버,${csvName},그룹,키워드1,구리시,점심,800,40,5000,0,1,0,0,0\r\n${daysAgo(3)},구글,${csvName},그룹,키워드1,구리시,점심,1,1,1,0,0,0,0,0\r\n`);
-    await step('CSV: 템플릿을 내려받고, 업로드 전 신규·오류를 안내하며 오류 줄은 이유(줄 번호)를 보여 준다', async () => {
-      await page.locator('summary', { hasText: 'B. CSV' }).click();
-      const [download] = await Promise.all([page.waitForEvent('download'), page.click('#adCsvTemplate')]);
-      assert.ok(download.suggestedFilename().endsWith('.csv'));
-      await page.setInputFiles('#adCsvFile', { name: 'ad-test.csv', mimeType: 'text/csv', buffer: csv(8000) });
-      await page.waitForSelector('#adCsvResult .ad-csv-summary');
-      const text = await page.locator('#adCsvResult').innerText();
-      assert.ok(text.includes('신규 2건') && text.includes('갱신 0건') && text.includes('오류 1건'));
-      assert.ok(text.includes('4번째 줄') && text.includes('매체'));
-    });
-    await step('CSV: [반영하기]를 누르면 오류 줄만 빼고 DB에 들어가고 화면이 바뀐다', async () => {
-      await page.click('#adCsvResult .ad-apply');
-      await page.waitForFunction(() => document.querySelector('#adCsvResult')?.textContent.includes('반영했어요'), { timeout: 20000 });
-      const db = await apiJson(page, `ad_performance?select=platform,source_type,spend&campaign_name=eq.${encodeURIComponent(csvName)}&order=perf_date`);
-      assert.strictEqual(db.body.length, 2); assert.ok(db.body.every((r) => r.source_type === 'csv'));
-      const batch = await apiJson(page, 'ad_import_batches?select=new_rows,updated_rows,error_rows&file_name=eq.ad-test.csv');
-      assert.deepStrictEqual([batch.body[0].new_rows, batch.body[0].updated_rows, batch.body[0].error_rows], [2, 0, 1]);
-    });
-    await step('CSV: 같은 줄을 다시 올리면 "갱신"으로 보이고, 확인 전에는 값이 바뀌지 않으며 [취소]하면 그대로다', async () => {
-      await page.setInputFiles('#adCsvFile', { name: 'ad-test.csv', mimeType: 'text/csv', buffer: csv(9999) });
-      await page.waitForSelector('#adCsvResult .ad-csv-summary');
-      assert.ok((await page.locator('#adCsvResult').innerText()).includes('갱신 2건'));
-      await page.click('#adCsvResult .ad-apply');
-      assert.ok((await page.locator('#adCsvResult .ad-confirm').innerText()).includes('값을 바꿔요'));
-      const before = await apiJson(page, `ad_performance?select=spend&campaign_name=eq.${encodeURIComponent(csvName)}&platform=eq.daangn`);
-      assert.strictEqual(Number(before.body[0].spend), 8000);
-      await page.locator('#adCsvResult .ad-confirm .msg-choice', { hasText: '취소' }).click();
-      const after = await apiJson(page, `ad_performance?select=spend&campaign_name=eq.${encodeURIComponent(csvName)}&platform=eq.daangn`);
-      assert.strictEqual(Number(after.body[0].spend), 8000);
-    });
-    await step('CSV: 열 이름이 틀리면 파일 전체를 막고 안내한다', async () => {
-      await page.setInputFiles('#adCsvFile', { name: 'bad.csv', mimeType: 'text/csv', buffer: Buffer.from('날짜,매체\r\n2026-11-01,네이버\r\n') });
-      await page.waitForSelector('#adCsvResult .msg-warning');
-      assert.ok((await page.locator('#adCsvResult').innerText()).includes('필수 열이 없어요'));
+      assert.ok(!(await page.locator('#adMode').isVisible()));
+      assert.strictEqual(await page.locator('#adCampaignTable, #adManualForm, #adCsvFile, #adSlotTable, #adPlatformTable, #adFilterRegion').count(), 0);
     });
 
     await step('지역 실험: 저장하면 목록에 나오고 비교 지역이 없으면 계산하지 않는다고 알려 준다', async () => {
@@ -244,9 +145,8 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
     });
 
     await step('API 연결 상태: 아직 연결 안 됨과 키 보관 위치(서버)를 안내하고 키 입력칸은 없다', async () => {
-      await page.locator('summary', { hasText: 'C. API' }).click();
       const text = await page.locator('#adApiStatus').innerText();
-      assert.ok(text.includes('아직 연결 안 됨') && text.includes('서버'));
+      assert.ok(text.includes('아직 연결 안 됨'));
       assert.strictEqual(await page.locator('#adEfficiency input[type="password"], #adEfficiency input[name*="key" i], #adEfficiency input[name*="secret" i]').count(), 0);
     });
 
@@ -323,11 +223,10 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
           { statDt: yesterday, campaign: `${TEST_PREFIX}네이버B`, adgroup: '', keyword: '', regionName: '기타', impCnt: 500, clkCnt: 20, salesAmt: 10000, ccnt: 1 }] };
       await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(json) });
     });
-    await step('네이버 가져오기: 키가 있으면 버튼이 켜지고, 가져온 줄이 저장되며 직접 입력 줄은 그대로 둔다', async () => {
+    await step('네이버 가져오기: 키가 있으면 버튼이 켜지고, 가져온 줄이 저장되며 이미 있는 직접 입력 기록은 그대로 둔다', async () => {
       await apiJson(page, 'ad_performance', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ perf_date: yesterday, platform: 'naver', campaign_name: `${TEST_PREFIX}네이버B`, ad_group_name: '', creative_or_keyword: '', target_region: '기타', time_slot: 'all', impressions: 1, clicks: 1, spend: 777, source_type: 'manual' }) });
       await syncPage.goto(`${BASE}/`, { waitUntil: 'networkidle' });
       await openAd(syncPage);
-      await syncPage.locator('summary', { hasText: 'C. API' }).click();
       await syncPage.waitForFunction(() => !document.querySelector('#adNaverSync')?.disabled, { timeout: 15000 });
       await syncPage.click('#adNaverSync');
       await syncPage.waitForFunction(() => /저장했어요/.test(document.querySelector('#adNaverResult')?.textContent || ''), { timeout: 30000 });

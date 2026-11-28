@@ -118,14 +118,6 @@
     return platforms.length > 0 && platforms.every((platform) => allRows.some((row) => row.platform === platform && row.perf_date <= prevRange.from));
   }
 
-  // 시간대 구분 없이('all') 받은 광고 기록은 시간대 표에 나눌 수 없다.
-  function slotInfo(rows) {
-    return {
-      known: rows.some((row) => row.time_slot && row.time_slot !== 'all'),
-      unknownSpend: rows.reduce((sum, row) => sum + (!row.time_slot || row.time_slot === 'all' ? Number(row.spend) || 0 : 0), 0)
-    };
-  }
-
   // ---------- 지역 실험: (집행 지역 전후 변화) - (비교 지역 전후 변화) ----------
   function metricSales(sales, region, from, to, metric) {
     return sales.filter((sale) => {
@@ -419,7 +411,7 @@
   }
 
   return {
-    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, MIN_CLICKS, CSV_TEMPLATE, rankRegions, previousCovered, slotInfo,
+    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, MIN_CLICKS, CSV_TEMPLATE, rankRegions, previousCovered,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare,
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows, buildMockData
   };

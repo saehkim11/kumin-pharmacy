@@ -596,6 +596,14 @@ html[data-theme="dark"] .msg-group-title{color:var(--ink)}html[data-theme="dark"
 .ad-table tr.is-dim td{opacity:.45}
 .ad-region-name{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
 #adRegionSort .msg-choice:disabled{opacity:.45;cursor:not-allowed}
+/* 매체 색: 네이버 초록, 당근 주황. 고른 버튼은 색으로 채우고 글자는 진하게(밝은/어두운 화면 모두 읽히게) */
+[data-value="naver"],.ad-platform-naver{--brand:#03c75a}[data-value="daangn"],.ad-platform-daangn{--brand:#ff6f0f}
+:is(#adFilterPlatform,#adExpPlatform,#adManPlatform,#saleAdSource) .msg-choice:is([data-value="naver"],[data-value="daangn"]){border:2px solid var(--brand)}
+:is(#adFilterPlatform,#adExpPlatform,#adManPlatform,#saleAdSource) .msg-choice:is([data-value="naver"],[data-value="daangn"])::before{content:"";display:inline-block;width:11px;height:11px;margin-right:8px;border-radius:50%;background:var(--brand)}
+:is(#adFilterPlatform,#adExpPlatform,#adManPlatform,#saleAdSource) .msg-choice:is([data-value="naver"],[data-value="daangn"]):hover{background:color-mix(in srgb,var(--brand) 18%,transparent)}
+:is(#adFilterPlatform,#adExpPlatform,#adManPlatform,#saleAdSource) .msg-choice:is([data-value="naver"],[data-value="daangn"])[aria-pressed="true"]{background:var(--brand);color:#111}
+:is(#adFilterPlatform,#adExpPlatform,#adManPlatform,#saleAdSource) .msg-choice:is([data-value="naver"],[data-value="daangn"])[aria-pressed="true"]::before{background:#111}
+.ad-platform{display:inline-flex;align-items:center;gap:8px}.ad-platform::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--brand)}
 .ad-ctr{display:inline-flex;align-items:center;justify-content:flex-end;gap:8px}.ad-ctr strong{min-width:44px}
 .ad-ctr-bar{display:inline-block;width:110px;height:12px;border-radius:6px;background:rgba(127,140,170,.22);overflow:hidden}.ad-ctr-bar span{display:block;height:100%;background:#2f6fed}
 #adRegionTable{min-width:560px}
@@ -626,6 +634,8 @@ html[data-theme="dark"] .msg-group-title{color:var(--ink)}html[data-theme="dark"
 .ad-csv-result{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--white)}.ad-csv-summary{margin:0 0 8px;font-size:17px;font-weight:800}
 .ad-csv-errors{margin:6px 0;padding-left:20px;font-size:14px;line-height:1.6;color:#9b1c1c}
 .ad-api-row{margin:6px 0;font-size:15px;font-weight:700}
+.ad-fold>summary{cursor:pointer;min-height:32px;font-size:18px;font-weight:800}
+.ad-mode[hidden],.ad-custom[hidden]{display:none}
 .sale-ad{margin-top:12px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
 .sale-ad>summary{cursor:pointer;font-size:16px;font-weight:800}.sale-ad>summary span{color:var(--muted);font-size:14px;font-weight:600}
 .sale-ad .msg-label{display:block;margin:12px 0 4px;font-size:15px;font-weight:700}.sale-ad label{display:block;margin:12px 0 4px;font-size:15px;font-weight:700}
