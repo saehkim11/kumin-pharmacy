@@ -69,11 +69,12 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
       assert.strictEqual(await page.locator('#adKpi .ad-kpi-card').count(), 3); // 값이 없는 칸은 보이지 않는다
     });
 
-    await step('예시 데이터: 눈에 띄는 안내, KPI 6개, 접힌 추이 2개, 지역 7줄', async () => {
+    await step('예시 데이터: 눈에 띄는 안내, KPI 6개, 접힌 막대그래프, 지역 7줄', async () => {
       await page.click('#adMockOn');
       assert.ok((await page.locator('#adMode').innerText()).includes('예시 데이터'));
       assert.strictEqual(await page.locator('#adKpi .ad-kpi-card').count(), 6);
-      assert.strictEqual(await page.locator('#adTrend .ad-trend-card').count(), 2);
+      assert.ok((await page.locator('#adTrend .ad-bar-col').count()) >= 4);
+      assert.strictEqual(await page.locator('#adTrend .ad-key').count(), 2);
       assert.strictEqual(await page.locator('#adRegionTable tbody tr').count(), 7);
       assert.strictEqual(await page.locator('#adTrendWrap').getAttribute('open'), null);
       assert.strictEqual(await page.locator('#adExperiments').getAttribute('open'), null);

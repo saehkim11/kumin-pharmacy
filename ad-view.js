@@ -148,47 +148,54 @@
     kpi.dataset.state = inc.state;
   }
 
-  // ---------- 추이 그래프(SVG, 라이브러리 없음) ----------
-  function spark(values, color) {
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 300 90'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('class', 'ad-spark');
-    const max = Math.max(...values.map((v) => Math.abs(v)), 1);
-    const hasNegative = values.some((v) => v < 0);
-    const base = hasNegative ? 45 : 82;
-    const scale = hasNegative ? 38 : 72;
-    const step = values.length > 1 ? 296 / (values.length - 1) : 0;
-    const line = document.createElementNS(ns, 'line');
-    line.setAttribute('x1', '0'); line.setAttribute('x2', '300'); line.setAttribute('y1', String(base)); line.setAttribute('y2', String(base)); line.setAttribute('class', 'ad-spark-base');
-    const path = document.createElementNS(ns, 'polyline');
-    path.setAttribute('fill', 'none'); path.setAttribute('stroke', color); path.setAttribute('stroke-width', '2.5'); path.setAttribute('stroke-linejoin', 'round'); path.setAttribute('vector-effect', 'non-scaling-stroke');
-    path.setAttribute('points', values.map((v, i) => `${2 + i * step},${(base - (v / max) * scale).toFixed(1)}`).join(' '));
-    svg.append(line, path);
-    return svg;
+  // ---------- 추이 막대그래프(라이브러리 없음) ----------
+  // 좁은 칸에 들어가도록 큰 금액은 "만" 단위로 줄인다.
+  const fmtShortWon = (n) => (n >= 10000 ? `${Math.round(n / 10000).toLocaleString('ko-KR')}만원` : fmtWon(n));
+  const fmtShortCount = (n) => (n >= 10000 ? `${Math.round(n / 10000).toLocaleString('ko-KR')}만` : fmtInt(n));
+  // 막대 한 칸: 값(필요하면 둘째 줄)과 막대. 높이는 같은 줄의 가장 큰 값을 기준으로 한다.
+  // 높이를 %로 주면 값 글자와 합쳐 칸을 넘을 때 줄어들어 값이 달라도 같아 보이므로, 막대가 쓸 수 있는 px 안에서 계산한다.
+  const BAR_MAX_PX = { view: 120, click: 88 };
+  function barCell(kind, value, max, text, sub) {
+    const cell = el('li', 'ad-bar-col');
+    const bar = el('span', `ad-bar is-${kind}`); bar.style.height = `${value ? Math.max(Math.round((value / max) * BAR_MAX_PX[kind]), 4) : 0}px`; bar.setAttribute('aria-hidden', 'true');
+    const label = el('span', 'ad-bar-value', text);
+    if (sub) label.append(el('span', 'ad-bar-rate', sub));
+    cell.append(label, bar);
+    return cell;
   }
-  function trendCard(title, values, dates, color, total, note) {
-    const card = el('article', 'ad-trend-card');
-    card.append(el('p', 'ad-trend-title', title), el('p', 'ad-trend-total', total));
-    if (values) {
-      const svg = spark(values, color);
-      svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', `${title} ${dates[0]}부터 ${dates[dates.length - 1]}까지 추이, ${total}`);
-      card.append(svg, el('p', 'ad-trend-axis', `${fmtDate(dates[0])} ~ ${fmtDate(dates[dates.length - 1])}`));
-    } else card.append(el('p', 'ad-trend-empty', note));
-    return card;
-  }
-
+  // 노출과 클릭은 크기가 많이 달라 위아래 두 줄로 나눠 그리고, 날짜와 광고비는 맨 아래에 한 번만 적는다.
   function renderTrend(ctx) {
     const box = $('#adTrend');
     if (!ctx.range) { box.replaceChildren(); return; }
-    const dates = [];
-    for (let d = ctx.range.from; d <= ctx.range.to; d = Ad.addDays(d, 1)) dates.push(d);
-    const perDay = (rows, field) => dates.map((d) => rows.filter((r) => r.perf_date === d).reduce((a, r) => a + (Number(r[field]) || 0), 0));
-    const hasAds = ctx.cur.length > 0;
-    const spendValues = perDay(ctx.cur, 'spend'); const clickValues = perDay(ctx.cur, 'clicks');
-    box.replaceChildren(
-      trendCard('광고비', hasAds ? spendValues : null, dates, '#2f6fed', hasAds ? `합계 ${fmtWon(spendValues.reduce((a, b) => a + b, 0))}` : '', '이 기간에 광고 데이터가 없어요.'),
-      trendCard('클릭수', hasAds ? clickValues : null, dates, '#0f9d7a', hasAds ? `합계 ${fmtInt(clickValues.reduce((a, b) => a + b, 0))}회` : '', '이 기간에 광고 데이터가 없어요.')
+    const end = Ad.chartEnd(ctx.cur, ctx.range.to, getLocalDate());
+    const buckets = end ? Ad.periodBuckets(ctx.cur, { from: ctx.range.from, to: end }) : [];
+    if (!buckets.length) { box.replaceChildren(el('p', 'ad-trend-empty', '이 기간에 어제까지의 광고 데이터가 없어요.')); return; }
+    const daily = buckets.every((b) => b.days === 1) && buckets.length <= 7;
+    const maxViews = Math.max(...buckets.map((b) => b.impressions), 1); const maxClicks = Math.max(...buckets.map((b) => b.clicks), 1);
+    const line = (kind, name, cells) => { const list = el('ul', `ad-bar-line is-${kind}`); list.setAttribute('aria-label', `${daily ? '하루별' : '7일씩 묶은'} ${name}`); list.append(...cells); return list; };
+    const axis = el('ul', 'ad-bar-axis');
+    axis.append(...buckets.map((b) => {
+      const item = el('li', 'ad-bar-col');
+      const label = el('p', 'ad-bar-label'); label.append(el('span', '', fmtDate(b.from)));
+      if (b.from !== b.to) label.append(el('span', '', `~${fmtDate(b.to)}`));
+      item.append(label, el('p', 'ad-bar-spend', fmtShortWon(b.spend)));
+      if (!daily && b.days < 7) item.append(el('p', 'ad-bar-days', `${b.days}일치`));
+      return item;
+    }));
+    const inner = el('div', 'ad-bars-inner');
+    inner.append(
+      el('p', 'ad-key is-view', '노출'),
+      line('view', '노출', buckets.map((b) => barCell('view', b.impressions, maxViews, fmtShortCount(b.impressions)))),
+      el('p', 'ad-key is-click', '클릭 (아래 %는 클릭률)'),
+      line('click', '클릭과 클릭률', buckets.map((b) => barCell('click', b.clicks, maxClicks, `${fmtInt(b.clicks)}회`, b.impressions ? fmtPct(b.clicks / b.impressions) : '—'))),
+      axis
     );
+    const chart = el('div', 'ad-bars');
+    // 숫자가 길면 좁은 화면에서 겹치지 않게 칸을 넓히고, 상자 안에서 옆으로 밀어 본다(처음에는 최근 쪽).
+    chart.classList.toggle('is-wide', buckets.some((b) => `${fmtInt(b.clicks)}회`.length > 5 || fmtShortWon(b.spend).length > 5));
+    chart.append(inner);
+    box.replaceChildren(chart, el('p', 'ad-note', `${fmtDate(end)}까지예요(오늘은 빼요) · 날짜 아래 금액은 광고비예요 · 위(노출)와 아래(클릭)는 눈금이 달라요.`));
+    chart.scrollLeft = chart.scrollWidth;
   }
 
   // ---------- 표 ----------
@@ -493,6 +500,8 @@
     renderFilters(); initExperimentForm(); renderApiStatus();
     ['#adFrom', '#adTo'].forEach((selector) => $(selector).addEventListener('input', () => { state.filters.from = $('#adFrom').value; state.filters.to = $('#adTo').value; renderAll(); }));
     $('#adNav').addEventListener('click', () => { if (!isMock()) reload(); });
+    // 접혀 있을 때는 폭을 알 수 없으니 펼친 뒤에 최근 쪽으로 맞춘다.
+    $('#adTrendWrap').addEventListener('toggle', () => { const chart = $('#adTrend .ad-bars'); if (chart) chart.scrollLeft = chart.scrollWidth; });
     renderAll();
     reload();
   }

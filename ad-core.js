@@ -118,6 +118,27 @@
     return platforms.length > 0 && platforms.every((platform) => allRows.some((row) => row.platform === platform && row.perf_date <= prevRange.from));
   }
 
+  // 추이 막대그래프: 7일 이하면 하루씩, 그보다 길면 끝 날짜부터 7일씩 묶는다. 왼쪽이 과거.
+  function periodBuckets(rows, range) {
+    if (!range || range.from > range.to) return [];
+    const size = daysBetween(range.from, range.to) + 1 <= 7 ? 1 : 7;
+    const buckets = [];
+    for (let to = range.to; to >= range.from; to = addDays(to, -size)) {
+      const start = addDays(to, -(size - 1));
+      const from = start < range.from ? range.from : start;
+      const total = summarize(rows.filter((row) => row.perf_date >= from && row.perf_date <= to));
+      buckets.unshift({ from, to, days: daysBetween(from, to) + 1, impressions: total.impressions, clicks: total.clicks, spend: total.spend });
+    }
+    return buckets;
+  }
+
+  // 그래프의 마지막 날: 오늘(아직 안 끝난 날)과 아직 자료가 들어오지 않은 날은 0으로 보이지 않게 뺀다.
+  function chartEnd(rows, rangeTo, todayIso) {
+    if (!rows.length) return null;
+    const lastData = rows.reduce((last, row) => (row.perf_date > last ? row.perf_date : last), '');
+    return [rangeTo, addDays(todayIso, -1), lastData].sort()[0];
+  }
+
   // ---------- 지역 실험: (집행 지역 전후 변화) - (비교 지역 전후 변화) ----------
   function metricSales(sales, region, from, to, metric) {
     return sales.filter((sale) => {
@@ -411,7 +432,7 @@
   }
 
   return {
-    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, MIN_CLICKS, CSV_TEMPLATE, rankRegions, previousCovered,
+    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, MIN_CLICKS, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare,
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows, buildMockData
   };

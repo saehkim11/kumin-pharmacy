@@ -303,4 +303,26 @@ check('previousCovered: 이전 기간 시작일부터 기록이 있는 매체일
   assert.equal(Ad.previousCovered([...rows, naver], [rows[1], naver], { from: '2026-10-29', to: '2026-11-09' }), false);
 });
 
+check('periodBuckets: 7일이 넘으면 끝 날짜부터 7일씩 묶고, 남는 앞부분은 일수를 알려 준다(왼쪽이 과거)', () => {
+  const rows = [row({ perf_date: '2026-10-31', clicks: 1, spend: 90, impressions: 10 }), row({ perf_date: '2026-11-01', clicks: 2, spend: 180, impressions: 20 }), row({ perf_date: '2026-11-28', clicks: 1, spend: 100, impressions: 5 }), row({ perf_date: '2026-11-29', clicks: 9 })];
+  const out = Ad.periodBuckets(rows, { from: '2026-10-31', to: '2026-11-28' });
+  assert.deepEqual(out.map((b) => [b.from, b.to, b.days]), [['2026-10-31', '2026-10-31', 1], ['2026-11-01', '2026-11-07', 7], ['2026-11-08', '2026-11-14', 7], ['2026-11-15', '2026-11-21', 7], ['2026-11-22', '2026-11-28', 7]]);
+  assert.deepEqual(out.map((b) => [b.clicks, b.spend, b.impressions]), [[1, 90, 10], [2, 180, 20], [0, 0, 0], [0, 0, 0], [1, 100, 5]]);
+});
+
+check('periodBuckets: 7일 이하는 하루씩, 거꾸로 된 기간은 빈 목록', () => {
+  const out = Ad.periodBuckets([row({ perf_date: '2026-11-27', clicks: 3 })], { from: '2026-11-26', to: '2026-11-28' });
+  assert.deepEqual(out.map((b) => [b.from, b.to, b.days, b.clicks]), [['2026-11-26', '2026-11-26', 1, 0], ['2026-11-27', '2026-11-27', 1, 3], ['2026-11-28', '2026-11-28', 1, 0]]);
+  assert.equal(Ad.periodBuckets([], { from: '2026-11-22', to: '2026-11-28' }).length, 7);
+  assert.deepEqual(Ad.periodBuckets([], { from: '2026-11-29', to: '2026-11-28' }), []);
+});
+
+check('chartEnd: 오늘과 아직 자료가 없는 날은 그래프에서 뺀다', () => {
+  const rows = [row({ perf_date: '2026-11-27' }), row({ perf_date: '2026-11-28' })];
+  assert.equal(Ad.chartEnd(rows, '2026-11-30', '2026-11-30'), '2026-11-28');
+  assert.equal(Ad.chartEnd([...rows, row({ perf_date: '2026-11-30' })], '2026-11-30', '2026-11-30'), '2026-11-29');
+  assert.equal(Ad.chartEnd(rows, '2026-11-20', '2026-11-30'), '2026-11-20');
+  assert.equal(Ad.chartEnd([], '2026-11-30', '2026-11-30'), null);
+});
+
 console.log(`ad-core: ${count}개 통과`);
