@@ -78,6 +78,7 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
       assert.strictEqual(await page.locator('#adRegionTrend tbody tr').count(), 7);
       assert.strictEqual(await page.locator('#adRegionTable tbody tr').count(), 7);
       assert.strictEqual(await page.locator('#adTrendWrap').getAttribute('open'), null);
+      assert.ok(!(await page.locator('#adAbSection').isVisible())); // 예시 데이터에는 비교 중인 광고가 없다
       assert.strictEqual(await page.locator('#adExperiments').getAttribute('open'), null);
       await page.click('#adExperiments > summary');
     });

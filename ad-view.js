@@ -9,9 +9,24 @@
     mode: 'real', loaded: false, loading: false, loadError: false,
     real: { ads: [], sales: [], experiments: [] }, mock: null,
     filters: { period: '30d', from: '', to: '', platform: '' },
-    regionSort: 'clicks', regionTrend: 'impressions', started: false
+    regionSort: 'clicks', regionTrend: 'impressions', abStart: '', started: false
   };
   const data = () => (state.mode === 'mock' ? state.mock : state.real);
+  // 지금 하고 있는 문구 비교. ads는 [기존 광고, 새 광고] 순서이고 id는 당근 광고 번호다. 테스트가 바뀌면 여기만 고친다.
+  const AB_TEST = {
+    target: 400,
+    ads: [
+      { id: '1765506157525343000', label: 'A', title: '강동구 굽은다리역 반려동물 약국' },
+      { id: '1796038311098262000', label: 'B', title: '동물약국, 건강 부담 덜어드려요' }
+    ]
+  };
+  const AB_START_KEY = `ad-ab-start-${AB_TEST.ads[1].id}`;
+  const savedAbStart = () => { try { return localStorage.getItem(AB_START_KEY) || ''; } catch { return ''; } };
+  function saveAbStart(value) {
+    state.abStart = value;
+    try { if (value) localStorage.setItem(AB_START_KEY, value); else localStorage.removeItem(AB_START_KEY); } catch { /* 저장이 막혀도 화면은 동작한다 */ }
+    renderAll();
+  }
   const isMock = () => state.mode === 'mock';
 
   // ---------- 작은 도구 ----------
@@ -146,6 +161,38 @@
     if (inc.state === 'ok') cards.push(kpiCard('광고로 늘어난 매출(추정)', fmtWon(inc.incremental), `광고비의 ${fmtRoas(inc.roas)} · 지역 실험 ${inc.count}개 기준`, null));
     kpi.replaceChildren(...cards);
     kpi.dataset.state = inc.state;
+  }
+
+  // ---------- 문구 비교 ----------
+  // 숫자만 보여 주고 어느 쪽이 나은지는 사용자가 판단한다.
+  function abCard(ad) {
+    const card = el('article', 'ad-ab-card');
+    const head = el('p', 'ad-ab-title'); head.append(el('span', 'ad-ab-label', `${ad.label}안`), el('span', '', ad.title));
+    const numbers = el('dl', 'ad-ab-numbers');
+    [['노출', `${fmtInt(ad.impressions)}회`], ['클릭', `${fmtInt(ad.clicks)}회`], ['클릭률', fmtPct(ad.ctr)], ['광고비', fmtWon(ad.spend)]].forEach(([name, value]) => {
+      const box = el('div'); box.append(el('dt', '', name), el('dd', '', value)); numbers.append(box);
+    });
+    const done = ad.impressions >= AB_TEST.target;
+    const bar = el('span', 'ad-ab-bar'); bar.setAttribute('aria-hidden', 'true');
+    const fill = el('span'); fill.style.width = `${Math.min(100, Math.round((ad.impressions / AB_TEST.target) * 100))}%`; bar.append(fill);
+    card.classList.toggle('is-done', done);
+    card.append(head, numbers, bar, el('p', 'ad-ab-progress', done ? `노출 ${AB_TEST.target}회를 넘었어요` : `노출 ${fmtInt(ad.impressions)} / ${AB_TEST.target}회`));
+    return card;
+  }
+  function renderAb() {
+    const section = $('#adAbSection');
+    const result = state.filters.platform === 'naver' ? null : Ad.abCompare(data().ads, AB_TEST, state.abStart, getLocalDate());
+    section.hidden = !result;
+    if (!result) return;
+    $('#adAbPeriod').textContent = !result.start
+      ? '새 광고(B안)가 처음 노출된 다음 날부터 세요. 아직 노출 기록이 없어요.'
+      : result.days ? `${fmtDate(result.start)} ~ ${fmtDate(result.through)} · ${result.days}일째` : `${fmtDate(result.start)}부터 세요. 아직 저장된 기록이 없어요.`;
+    $('#adAb').replaceChildren(...result.ads.map(abCard));
+    $('#adAbStart').value = result.start || '';
+    $('#adAbAuto').hidden = !state.abStart;
+    $('#adAbWeeksWrap').hidden = !result.weeks.length;
+    renderTable($('#adAbWeeks'), ['기간', ...result.ads.flatMap((ad) => [`${ad.label} 노출`, `${ad.label} 클릭`])],
+      result.weeks.map((week) => ({ cells: [`${fmtDate(week.from)}~${fmtDate(week.to)}`, ...week.ads.flatMap((ad) => [fmtInt(ad.impressions), fmtInt(ad.clicks)])] })), '');
   }
 
   // ---------- 추이 막대그래프(라이브러리 없음) ----------
@@ -336,7 +383,7 @@
     const lines = ctx.range ? [
       ...Ad.buildInsights(regions, { label: '지역' }),
       ...Ad.buildInsights(namedGroups(ctx, (r) => r.campaign_name, '캠페인'), { label: '캠페인' }),
-      ...Ad.buildInsights(namedGroups(ctx, (r) => r.creative_or_keyword || r.ad_group_name || '(이름 없음)', '소재·키워드'), { label: '소재' })
+      ...Ad.buildInsights(namedGroups(ctx, (r) => Ad.creativeName(r) || r.ad_group_name || '(이름 없음)', '소재·키워드'), { label: '소재' })
     ] : [];
     const unique = []; lines.forEach((line) => { if (!unique.some((u) => u.text === line.text)) unique.push(line); });
     list.replaceChildren(...unique.slice(0, 12).map((line) => el('li', `ad-insight is-${line.type}`, line.text)));
@@ -525,7 +572,7 @@
     if (!$('#adEfficiency')) return;
     renderMode();
     const ctx = buildContext();
-    renderKpi(ctx); renderTrend(ctx); renderRegionTable(ctx); renderInsights(ctx);
+    renderKpi(ctx); renderAb(); renderTrend(ctx); renderRegionTable(ctx); renderInsights(ctx);
     renderExperiments();
     if (state.syncApiButton) state.syncApiButton();
   }
@@ -533,7 +580,10 @@
   function start() {
     if (state.started || currentProfile?.role !== 'admin' || !$('#adEfficiency')) return;
     state.started = true;
+    state.abStart = savedAbStart();
     renderFilters(); initExperimentForm(); renderApiStatus();
+    $('#adAbStart').addEventListener('change', () => saveAbStart($('#adAbStart').value));
+    $('#adAbAuto').addEventListener('click', () => saveAbStart(''));
     ['#adFrom', '#adTo'].forEach((selector) => $(selector).addEventListener('input', () => { state.filters.from = $('#adFrom').value; state.filters.to = $('#adTo').value; renderAll(); }));
     $('#adNav').addEventListener('click', () => { if (!isMock()) reload(); });
     // 접혀 있을 때는 폭을 알 수 없으니 펼친 뒤에 최근 쪽으로 맞춘다.

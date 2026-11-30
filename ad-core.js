@@ -153,6 +153,36 @@
     return { rows: regions, maxImpressions: max('impressions'), maxClicks: max('clicks') };
   }
 
+  // ---------- 문구 비교(A/B 테스트) ----------
+  // 당근 자동 저장은 소재 칸에 광고 번호를, 메모 칸에 광고 이름을 넣는다. 화면에는 번호 대신 이름을 보여 준다.
+  function creativeName(row) {
+    const value = row.creative_or_keyword || '';
+    return /^\d{10,}$/.test(value) ? row.memo || `광고 ${value.slice(-4)}` : value;
+  }
+
+  // 두 광고(test.ads = [기존, 새 광고])를 시작일부터 어제까지 비교한다. 시작일을 고르지 않으면 새 광고가 처음 노출된 다음 날부터.
+  function abCompare(rows, test, chosenStart, todayIso) {
+    const own = test.ads.map((ad) => rows.filter((row) => row.platform === 'daangn' && row.creative_or_keyword === ad.id));
+    const all = own.flat();
+    if (!all.length) return null;
+    const shown = own[own.length - 1].filter((row) => Number(row.impressions) > 0).map((row) => row.perf_date).sort();
+    const autoStart = shown.length ? addDays(shown[0], 1) : null;
+    const start = chosenStart || autoStart;
+    const end = chartEnd(all, addDays(todayIso, -1), todayIso);
+    const days = start && end >= start ? daysBetween(start, end) + 1 : 0;
+    const totals = (list, from, to) => summarize(list.filter((row) => row.perf_date >= from && row.perf_date <= to));
+    const pick = (total) => ({ impressions: total.impressions, clicks: total.clicks, spend: total.spend, ctr: total.ctr });
+    const weeks = [];
+    for (let from = start; days && from <= end; from = addDays(from, 7)) {
+      const last = addDays(from, 6); const to = last > end ? end : last;
+      weeks.push({ from, to, ads: own.map((list) => pick(totals(list, from, to))) });
+    }
+    return {
+      autoStart, start, through: end, days, weeks,
+      ads: test.ads.map((ad, index) => ({ ...ad, ...pick(totals(days ? own[index] : [], start, end)) }))
+    };
+  }
+
   // ---------- 지역 실험: (집행 지역 전후 변화) - (비교 지역 전후 변화) ----------
   function metricSales(sales, region, from, to, metric) {
     return sales.filter((sale) => {
@@ -446,7 +476,7 @@
   }
 
   return {
-    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, MIN_CLICKS, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods,
+    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, MIN_CLICKS, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare,
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows, buildMockData
   };

@@ -345,4 +345,44 @@ check('regionPeriods: 기록이 없으면 빈 표', () => {
   assert.deepEqual([out.maxImpressions, out.maxClicks], [0, 0]);
 });
 
+const AB = { target: 400, ads: [{ id: '111', label: 'A', title: 'A title' }, { id: '222', label: 'B', title: 'B title' }] };
+const abRow = (id, date, o) => row({ platform: 'daangn', creative_or_keyword: id, perf_date: date, ...o });
+
+check('creativeName: number ids show the saved ad name', () => {
+  assert.equal(Ad.creativeName(row({ creative_or_keyword: '1765506157525343000', memo: 'ad name' })), 'ad name');
+  assert.equal(Ad.creativeName(row({ creative_or_keyword: '1765506157525343000', memo: '' })), '광고 3000');
+  assert.equal(Ad.creativeName(row({ creative_or_keyword: 'keyword', memo: 'memo' })), 'keyword');
+  assert.equal(Ad.creativeName(row({ creative_or_keyword: '' })), '');
+});
+
+check('abCompare: starts the day after the new ad is first shown, sums all regions, skips today and other ads', () => {
+  const rows = [
+    abRow('111', '2026-11-29', { impressions: 50, clicks: 5 }),
+    abRow('222', '2026-12-01', { impressions: 3 }),
+    abRow('111', '2026-12-02', { impressions: 100, clicks: 2, spend: 180 }),
+    abRow('111', '2026-12-02', { target_region: 'x', impressions: 20 }),
+    abRow('222', '2026-12-02', { impressions: 80, clicks: 1, spend: 90 }),
+    abRow('222', '2026-12-09', { impressions: 10 }),
+    abRow('222', '2026-12-10', { impressions: 999 }),
+    abRow('999', '2026-12-02', { impressions: 500 })
+  ];
+  const out = Ad.abCompare(rows, AB, '', '2026-12-10');
+  assert.deepEqual([out.autoStart, out.start, out.through, out.days], ['2026-12-02', '2026-12-02', '2026-12-09', 8]);
+  assert.deepEqual(out.ads.map((a) => [a.label, a.impressions, a.clicks, a.spend, a.ctr]), [['A', 120, 2, 180, 2 / 120], ['B', 90, 1, 90, 1 / 90]]);
+  assert.deepEqual(out.weeks.map((w) => [w.from, w.to, w.ads.map((a) => a.impressions)]), [['2026-12-02', '2026-12-08', [120, 80]], ['2026-12-09', '2026-12-09', [0, 10]]]);
+});
+
+check('abCompare: a chosen start date wins; before any data it reports zeros', () => {
+  const rows = [abRow('222', '2026-12-01', { impressions: 3 }), abRow('111', '2026-12-03', { impressions: 7 }), abRow('111', '2026-12-04', { impressions: 9 })];
+  assert.deepEqual(Ad.abCompare(rows, AB, '2026-12-04', '2026-12-10').ads.map((a) => a.impressions), [9, 0]);
+  const waiting = Ad.abCompare([abRow('111', '2026-11-29', { impressions: 5 })], AB, '', '2026-12-01');
+  assert.deepEqual([waiting.start, waiting.days, waiting.weeks.length, waiting.ads[0].impressions, waiting.ads[0].ctr], [null, 0, 0, 0, null]);
+  const early = Ad.abCompare([abRow('222', '2026-12-01', { impressions: 3 })], AB, '', '2026-12-02');
+  assert.deepEqual([early.start, early.days, early.ads[1].impressions], ['2026-12-02', 0, 0]);
+});
+
+check('abCompare: null when neither test ad has any record', () => {
+  assert.equal(Ad.abCompare([row({})], AB, '', '2026-12-10'), null);
+});
+
 console.log(`ad-core: ${count}개 통과`);
