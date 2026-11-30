@@ -67,6 +67,8 @@ const petPurchaseRows = document.querySelector('#petPurchaseRows');
 const petPurchaseEmpty = document.querySelector('#petPurchaseEmpty');
 let salePetDirectory = new Map(); // label(이름(보호자)) -> pet_id, 판매 등록 시 반려동물 연결용
 const saleNextDue = document.querySelector('#saleNextDue');
+const saleAdPanel = document.querySelector('#saleAd');
+const saleAd = { source: 'none', region: '', confidence: 'unknown' }; // 판매 한 건의 광고 유입 정보(선택)
 const msgCandidatesPanel = document.querySelector('#msgCandidates');
 const msgCandidatesList = document.querySelector('#msgCandidatesList');
 const msgCandidatesEmpty = document.querySelector('#msgCandidatesEmpty');
@@ -2864,6 +2866,7 @@ function renderSale() {
   }));
   document.querySelector('#saleTableWrap').hidden = saleItems.length === 0;
   document.querySelector('#saleFooter').hidden = saleItems.length === 0;
+  if (saleAdPanel) saleAdPanel.hidden = saleItems.length === 0;
   document.querySelector('#saleTotal').textContent = `합계 ${total.toLocaleString('ko-KR')}원`;
   renderSaleDue();
 }
@@ -3778,6 +3781,8 @@ async function completeLogin(session) {
     document.querySelector('#structureNav').hidden = false;
     document.querySelector('#legacySalesNav').hidden = false;
     document.querySelector('#messagingNav').hidden = false;
+    document.querySelector('#adNav').hidden = false;
+    window.AdView?.start(); // 광고 효율(관리자 전용)
     loadLegacySales();
     renderSiteStructure();
     document.querySelector('#purchaseQuickAction')?.removeAttribute('hidden');
@@ -4313,6 +4318,59 @@ function lockSubmission(selector, button, label) {
 }
 let lastSaleAttempt = null;
 
+// ---------- 판매 한 건의 광고 유입 정보(광고 효율 분석용, 선택 입력) ----------
+// 아무것도 고르지 않으면 저장하지 않는다(기존처럼 "미확인"). 고객 이름·전화번호는 저장하지 않는다.
+const SALE_AD_SOURCES = [['none', '없음'], ['naver', '네이버'], ['daangn', '당근'], ['other', '기타']];
+const SALE_AD_REGIONS = ['강동구', '하남시', '구리시', '성남시', '광주시', '남양주시', '양평군', '기타'];
+const SALE_AD_CONFIDENCE = [['direct', '직접 확인'], ['estimated', '직원 추정'], ['unknown', '미확인']];
+
+function saleAdPressed(container, predicate) {
+  container.querySelectorAll('.msg-choice').forEach((button) => button.setAttribute('aria-pressed', String(predicate(button.dataset.value))));
+}
+function saleAdMakeChips(container, options, getValue, setValue) {
+  container.replaceChildren(...options.map(([value, label]) => {
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'msg-choice'; button.textContent = label; button.dataset.value = value;
+    button.addEventListener('click', () => { setValue(value); saleAdPressed(container, (v) => v === getValue()); updateSaleAdUi(); });
+    return button;
+  }));
+  saleAdPressed(container, (v) => v === getValue());
+}
+function updateSaleAdUi() {
+  const isAd = saleAd.source !== 'none';
+  document.querySelector('#saleAdConfidenceWrap').hidden = !isAd;
+  if (!isAd) saleAd.confidence = 'unknown';
+  saleAdPressed(document.querySelector('#saleAdConfidence'), (v) => v === saleAd.confidence);
+  saleAdPressed(document.querySelector('#saleAdSource'), (v) => v === saleAd.source);
+  saleAdPressed(document.querySelector('#saleAdRegion'), (v) => v === saleAd.region);
+}
+function resetSaleAd() {
+  saleAd.source = 'none'; saleAd.region = ''; saleAd.confidence = 'unknown';
+  document.querySelector('#saleAdCode').value = '';
+  if (saleAdPanel) saleAdPanel.open = false;
+  updateSaleAdUi();
+}
+function initSaleAd() {
+  if (!saleAdPanel) return;
+  saleAdMakeChips(document.querySelector('#saleAdSource'), SALE_AD_SOURCES, () => saleAd.source, (v) => { saleAd.source = v; });
+  saleAdMakeChips(document.querySelector('#saleAdRegion'), SALE_AD_REGIONS.map((r) => [r, r]), () => saleAd.region, (v) => { saleAd.region = saleAd.region === v ? '' : v; });
+  saleAdMakeChips(document.querySelector('#saleAdConfidence'), SALE_AD_CONFIDENCE, () => saleAd.confidence, (v) => { saleAd.confidence = v; });
+  updateSaleAdUi();
+}
+// 판매 목록을 비우기 전에 값을 모아 둔다. 고른 것이 없으면 null.
+function collectSaleAd() {
+  const code = document.querySelector('#saleAdCode').value.trim();
+  if (saleAd.source === 'none' && !saleAd.region && !code) return null;
+  return { source_platform: saleAd.source, region: saleAd.region || null, ad_code: code || null, confidence: saleAd.source === 'none' ? 'unknown' : saleAd.confidence };
+}
+async function saveSaleAd(saleId, info) {
+  try {
+    const response = await api('sale_ad_attribution', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ sale_id: saleId, ...info, updated_by: currentUser?.id || null }) });
+    return response.ok;
+  } catch { return false; }
+}
+initSaleAd();
+
 document.querySelector('#submitSale').addEventListener('click', async () => {
   const message = document.querySelector('#saleMessage');
   const button = document.querySelector('#submitSale');
@@ -4335,7 +4393,8 @@ document.querySelector('#submitSale').addEventListener('click', async () => {
     const saleId = await response.json();
     lastSaleAttempt = null;
     const nextDueJobs = collectSaleNextDue(payload.p_sold_at); // 목록을 비우기 전에 저장할 다음 알림일을 모아 둔다
-    saleItems = []; renderSale();
+    const adInfo = collectSaleAd(); // 광고 유입 정보도 같이 모아 둔다(고른 것이 없으면 null)
+    saleItems = []; renderSale(); resetSaleAd();
     salePetSearch.value = ''; salePetId.value = '';
     updateSalePetHistory();
     try {
@@ -4344,6 +4403,7 @@ document.querySelector('#submitSale').addEventListener('click', async () => {
     } catch {
       message.textContent = `판매가 등록되었습니다. 판매 번호: ${saleId} · 대시보드는 새로고침 후 확인해 주세요.`;
     }
+    if (adInfo && !(await saveSaleAd(saleId, adInfo))) message.textContent += ' 광고 유입 정보는 저장하지 못했어요. 판매는 정상 등록됐어요.';
     if (nextDueJobs.length) {
       const result = await saveSaleNextDue(nextDueJobs, payload.p_sold_at); // 실패해도 판매 결과는 그대로 두고 안내만 덧붙인다
       if (result.failed) message.textContent += ` 다음 알림일 ${result.failed}건은 저장하지 못했어요. 나중에 다시 확인해 주세요.`;

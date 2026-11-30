@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>pharmacy management</title>
-    <link rel="stylesheet" href="styles.css?v=20261114f" />
+    <link rel="stylesheet" href="styles.css?v=20261130i" />
     <link rel="stylesheet" href="structure-map.css?v=20261114f" />
   </head>
   <body>
@@ -24,6 +24,7 @@
           <button class="nav-button" data-view="analytics" aria-label="수익 분석: 원가와 이익 점검">수익 분석</button>
           <button class="nav-button" data-view="legacySales" id="legacySalesNav" hidden aria-label="매출 통계: 이전 매출 자료 조회">매출 통계</button>
           <button class="nav-button" data-view="messaging" id="messagingNav" hidden>메시지 발송</button>
+          <button class="nav-button" data-view="adEfficiency" id="adNav" hidden>광고 효율</button>
           <button class="nav-button" data-view="structure" id="structureNav" hidden>사이트 구조</button>
         </nav>
         <p class="role-badge" id="roleBadge" aria-live="polite">현재 상태: 로그인 전</p>
@@ -116,6 +117,14 @@
             </div>
             <div class="table-wrap" hidden id="saleTableWrap"><table><thead><tr><th>상품명</th><th>수량</th><th>금액</th><th>반려동물</th><th></th></tr></thead><tbody id="saleRows"></tbody></table></div>
             <section class="sale-next-due" id="saleNextDue" aria-live="polite" hidden></section>
+            <details class="sale-ad" id="saleAd" hidden>
+              <summary>광고로 오셨나요? <span>(선택 · 모르면 건너뛰세요)</span></summary>
+              <span class="msg-label">유입매체</span><div class="msg-choices" id="saleAdSource" role="group" aria-label="유입매체"></div>
+              <span class="msg-label">유입지역</span><div class="msg-choices" id="saleAdRegion" role="group" aria-label="유입지역"></div>
+              <label for="saleAdCode">광고코드·쿠폰코드 (선택)</label><input id="saleAdCode" type="text" maxlength="40" autocomplete="off" />
+              <div id="saleAdConfidenceWrap" hidden><span class="msg-label">광고로 온 것이 확실한가요?</span><div class="msg-choices" id="saleAdConfidence" role="group" aria-label="확신도"></div></div>
+              <p class="msg-hint">아무것도 고르지 않으면 "미확인"으로 두고 저장하지 않아요. 고객 이름·전화번호는 여기에 저장되지 않아요.</p>
+            </details>
             <div class="sale-footer" hidden id="saleFooter"><strong id="saleTotal">합계 0원</strong><div><select id="paymentMethod"><option value="card">카드</option><option value="cash">현금</option></select><button class="login-button" id="submitSale" type="button">판매 등록</button></div></div>
             <p class="empty-message" id="saleMessage" role="status">로그인하면 판매를 등록할 수 있습니다.</p>
             <section class="sales-history" id="salePetHistorySection" hidden>
@@ -288,6 +297,82 @@
             <div class="table-wrap"><table class="history-table legacy-sales-table"><thead id="legacySalesHead"><tr><th>일자</th><th>요일</th><th class="col-wide">상품명</th><th>수량</th><th>판매단가</th><th>매입단가</th><th>매출액</th><th>마진율</th><th>수익</th></tr></thead><tbody id="legacySalesRows"></tbody></table></div>
             <p class="empty-message" id="legacySalesEmpty" hidden>해당 월의 매출 데이터가 없습니다.</p>
             <p class="empty-message" id="legacySalesProfitNote" hidden></p>
+          </section>
+        </section>
+
+        <section class="view" id="adEfficiency">
+          <section class="panel ad-top">
+            <div class="ad-mode" id="adMode" role="status"></div>
+            <div class="ad-filters">
+              <div class="ad-filter"><span class="msg-label">기간</span><div class="msg-choices" id="adFilterPeriod" role="group" aria-label="기간"></div>
+                <div class="ad-custom" id="adCustom" hidden><input id="adFrom" type="date" aria-label="시작일" /> <span>~</span> <input id="adTo" type="date" aria-label="끝일" /><p class="msg-warning" id="adCustomWarn" hidden>시작일이 끝일보다 늦어요.</p></div></div>
+              <div class="ad-filter"><span class="msg-label">매체</span><div class="msg-choices" id="adFilterPlatform" role="group" aria-label="매체"></div></div>
+            </div>
+          </section>
+
+          <section class="panel ad-block"><div class="ad-kpi" id="adKpi"></div></section>
+
+          <section class="panel ad-block" id="adAbSection" hidden>
+            <h3>당근 문구 비교</h3>
+            <p class="ad-ab-period" id="adAbPeriod"></p>
+            <div class="ad-ab" id="adAb"></div>
+            <div class="ad-ab-start"><label for="adAbStart">비교 시작일</label><input id="adAbStart" type="date" /><button type="button" class="msg-choice" id="adAbAuto" hidden>자동 날짜로</button></div>
+            <details class="ad-form-details" id="adAbWeeksWrap"><summary>주별 보기</summary><div class="table-wrap"><table class="ad-table" id="adAbWeeks"></table></div></details>
+            <p class="ad-note">위의 기간·매체 선택과 따로 계산해요 · 매일 아침에 어제까지 저장돼요.</p>
+          </section>
+
+          <section class="panel ad-block" id="adNaverDetail" hidden>
+            <h3>네이버 자세히 보기</h3>
+            <div class="msg-choices" id="adNaverPeriod" role="group" aria-label="네이버 자세히 보기 기간"></div>
+            <p class="ad-ab-period" id="adNaverSummary" role="status"></p>
+            <div id="adNaverBody"></div>
+            <p class="ad-note">네이버에서 바로 불러와요(저장하지 않아요) · 위의 기간 선택과 따로예요 · 순위는 작을수록 위에 보여요 · 지역은 시·도까지만 알 수 있어요.</p>
+          </section>
+
+          <section class="panel ad-block" id="adDaangnDetail" hidden>
+            <h3>당근 자세히 보기</h3>
+            <div class="msg-choices" id="adDaangnPeriod" role="group" aria-label="당근 자세히 보기 기간"></div>
+            <p class="ad-ab-period" id="adDaangnSummary" role="status"></p>
+            <h4 class="ad-naver-title">검색어</h4>
+            <div class="msg-choices" id="adDaangnSort" role="group" aria-label="검색어 정렬"></div>
+            <div class="table-wrap"><table class="ad-table" id="adKeywordTable"></table></div>
+            <button type="button" class="msg-choice" id="adKeywordMore" hidden></button>
+            <div id="adDaangnHourBox"></div>
+            <p class="ad-note">위의 기간 선택과 따로예요 · 매일 아침에 어제까지 저장돼요 · 시간대의 위(노출)와 아래(클릭)는 눈금이 달라요.</p>
+          </section>
+
+          <section class="panel ad-block"><h3>지역별 효율</h3><div class="msg-choices" id="adRegionSort" role="group" aria-label="지역 정렬 순서"></div><p class="ad-note" id="adRegionSortNote">매출 순은 판매 화면의 "광고로 오셨나요?" 기록이 쌓이면 누를 수 있어요.</p><div class="table-wrap"><table class="ad-table" id="adRegionTable"></table></div><p class="ad-note" id="adRegionIdle" hidden></p><p class="ad-note">클릭률 = 클릭 ÷ 노출</p></section>
+
+          <section class="panel ad-block" id="adInsightsSection" hidden><h3>주의 필요</h3><ul class="ad-insights" id="adInsights"></ul></section>
+
+          <details class="panel ad-block ad-fold" id="adTrendWrap"><summary>날짜별 추이</summary><div class="ad-trend" id="adTrend"></div></details>
+
+          <details class="panel ad-block ad-fold" id="adExperiments">
+            <summary>지역 실험</summary>
+            <p class="msg-hint">광고한 지역과 광고하지 않은 지역의 매출 변화를 비교해요.</p>
+            <div id="adExperimentList"></div>
+            <details class="ad-form-details" id="adExperimentFormWrap">
+              <summary>새 실험 만들기</summary>
+              <form class="ad-form" id="adExperimentForm" autocomplete="off">
+                <label for="adExpName">실험 이름</label><input id="adExpName" type="text" required maxlength="60" placeholder="예: 하남시 네이버 2주 시험" />
+                <div class="ad-form-row"><div><label for="adExpStart">시작일</label><input id="adExpStart" type="date" required /></div><div><label for="adExpEnd">종료일</label><input id="adExpEnd" type="date" required /></div></div>
+                <span class="msg-label">광고하는 지역(집행 지역)</span><div class="msg-choices" id="adExpTest" role="group" aria-label="집행 지역"></div>
+                <span class="msg-label">비교할 지역(광고하지 않는 곳)</span><div class="msg-choices" id="adExpControl" role="group" aria-label="비교 지역"></div>
+                <span class="msg-label">매체</span><div class="msg-choices" id="adExpPlatform" role="group" aria-label="실험 매체"></div>
+                <label for="adExpCampaign">캠페인 (선택)</label><input id="adExpCampaign" type="text" maxlength="80" />
+                <label for="adExpBudget">하루 예산(원, 선택)</label><input id="adExpBudget" type="text" inputmode="numeric" />
+                <span class="msg-label">무엇으로 비교할까요?</span><div class="msg-choices" id="adExpMetric" role="group" aria-label="측정 지표"></div>
+                <span class="msg-label">상태</span><div class="msg-choices" id="adExpStatus" role="group" aria-label="상태"></div>
+                <label for="adExpMemo">결과 메모 (선택)</label><textarea id="adExpMemo" rows="2" maxlength="500"></textarea>
+                <p class="msg-warning" id="adExpWarn" hidden></p>
+                <button class="login-button" id="adExpSave" type="submit">실험 저장</button>
+              </form>
+            </details>
+          </details>
+
+          <section class="panel ad-block" id="adEntry">
+            <h3>광고 데이터 가져오기</h3>
+            <div class="ad-api" id="adApiStatus"></div>
           </section>
         </section>
 
@@ -512,8 +597,11 @@
       <p class="form-message" id="newPetFormMessage"></p>
     </dialog>
     <script src="config.js"></script>
-    <script src="qr-code.js?v=20261123k"></script>
-    <script src="messaging-core.js?v=20261123k"></script>
-    <script src="app.js?v=20261123k"></script>
+    <script src="qr-code.js?v=20261129a"></script>
+    <script src="messaging-core.js?v=20261129a"></script>
+    <script src="ad-core.js?v=20261130i"></script>
+    <script src="ad-api.js?v=20261130e"></script>
+    <script src="app.js?v=20261129a"></script>
+    <script src="ad-view.js?v=20261130i"></script>
   </body>
 </html>
