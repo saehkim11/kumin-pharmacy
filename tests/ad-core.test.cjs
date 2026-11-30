@@ -399,4 +399,10 @@ check('daangnDetailView: nothing in the range', () => {
   assert.deepEqual([view.keywords, view.hours, view.through], [[], [], null]);
 });
 
+check('naverRange: the last N days including today', () => {
+  assert.deepEqual(Ad.naverRange(1, '2026-11-30'), { from: '2026-11-30', to: '2026-11-30' });
+  assert.deepEqual(Ad.naverRange(7, '2026-12-01'), { from: '2026-11-25', to: '2026-12-01' });
+  assert.deepEqual(Ad.naverRange(30, '2026-11-30'), { from: '2026-11-01', to: '2026-11-30' });
+});
+
 console.log(`ad-core: ${count}개 통과`);

@@ -181,17 +181,14 @@
   }
 
   // ---------- 네이버 자세히 보기(저장하지 않고 바로 조회) ----------
-  // 로컬 서버에서만 오늘까지 볼 수 있어 "오늘" 버튼도 로컬에서만 보인다.
   async function loadNaverDetail() {
     const n = state.naver;
     if (!n.connected) return;
     const request = (n.request += 1);
-    const today = getLocalDate();
-    const to = window.LOCAL_FUNCTIONS_URL ? today : Ad.addDays(today, -1);
     const days = { today: 1, '7d': 7, '30d': 30 }[n.period];
     n.loading = true; renderNaverDetail();
     let result;
-    try { result = await window.AdApi.fetchNaverDetail({ from: Ad.addDays(to, -(days - 1)), to }, invokeFunction); }
+    try { result = await window.AdApi.fetchNaverDetail(Ad.naverRange(days, getLocalDate()), invokeFunction); }
     catch { result = { detail: null, message: '네이버에서 불러오지 못했어요. 기간 버튼을 다시 눌러 주세요.' }; }
     if (request !== n.request) return; // 그 사이에 다른 기간을 눌렀다
     n.loading = false; n.result = result; renderNaverDetail();
@@ -230,7 +227,7 @@
     const section = $('#adNaverDetail');
     section.hidden = !n.connected || state.filters.platform === 'daangn';
     if (section.hidden) return;
-    const options = [...(window.LOCAL_FUNCTIONS_URL ? [{ value: 'today', label: '오늘' }] : []), { value: '7d', label: '최근 7일' }, { value: '30d', label: '최근 30일' }];
+    const options = [{ value: 'today', label: '오늘' }, { value: '7d', label: '최근 7일' }, { value: '30d', label: '최근 30일' }];
     makeChips($('#adNaverPeriod'), options, (v) => n.period === v, (v) => { n.period = v; loadNaverDetail(); });
     const summary = $('#adNaverSummary'); const body = $('#adNaverBody');
     if (n.loading || !n.result) { summary.textContent = '네이버에서 불러오는 중이에요…'; body.replaceChildren(); return; }
@@ -654,9 +651,7 @@
   const SYNC_DAYS = 30;
   // 네이버에서 가져온 줄을 저장한다. 직접 입력·CSV로 넣은 줄은 덮어쓰지 않고 그대로 둔다(API로 가져온 줄만 새로 고침).
   async function syncNaver(resultBox) {
-    const today = getLocalDate();
-    // 로컬에서는 막 시작한 광고도 바로 볼 수 있게 오늘까지 가져온다(오늘 값은 다시 가져오면 새로 고쳐진다).
-    const to = window.LOCAL_FUNCTIONS_URL ? today : Ad.addDays(today, -1), from = Ad.addDays(today, -SYNC_DAYS);
+    const { from, to } = Ad.naverRange(SYNC_DAYS, getLocalDate());
     const fetched = await window.AdApi.fetchNaverAdsPerformance({ from, to }, invokeFunction);
     if (!fetched.connected || fetched.message) { resultBox.textContent = fetched.message || '네이버가 아직 연결되지 않았어요.'; return; }
     if (!fetched.rows.length) { resultBox.textContent = `${from} ~ ${to}에 가져올 성과가 없었어요.${fetched.skipped ? ` (날짜를 알 수 없는 ${fetched.skipped}줄은 제외했어요.)` : ''}`; return; }
