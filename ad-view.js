@@ -14,7 +14,7 @@
   const data = () => (state.mode === 'mock' ? state.mock : state.real);
   // 지금 하고 있는 문구 비교. ads는 [기존 광고, 새 광고] 순서이고 id는 당근 광고 번호다. 테스트가 바뀌면 여기만 고친다.
   const AB_TEST = {
-    target: 400,
+    target: 300,
     ads: [
       { id: '1765506157525343000', label: 'A', title: '강동구 굽은다리역 반려동물 약국' },
       { id: '1796038311098262000', label: 'B', title: '동물약국, 건강 부담 덜어드려요' }
@@ -581,7 +581,9 @@
     if (state.started || currentProfile?.role !== 'admin' || !$('#adEfficiency')) return;
     state.started = true;
     state.abStart = savedAbStart();
-    renderFilters(); initExperimentForm(); renderApiStatus();
+    renderFilters(); initExperimentForm();
+    // 네이버 연결 확인은 광고 효율 메뉴를 처음 열 때만 한다(다른 화면에서 서버 함수를 부르지 않는다).
+    $('#adNav').addEventListener('click', renderApiStatus, { once: true });
     $('#adAbStart').addEventListener('change', () => saveAbStart($('#adAbStart').value));
     $('#adAbAuto').addEventListener('click', () => saveAbStart(''));
     ['#adFrom', '#adTo'].forEach((selector) => $(selector).addEventListener('input', () => { state.filters.from = $('#adFrom').value; state.filters.to = $('#adTo').value; renderAll(); }));
