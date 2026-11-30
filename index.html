@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>pharmacy management</title>
-    <link rel="stylesheet" href="styles.css?v=20261130a" />
+    <link rel="stylesheet" href="styles.css?v=20261130i" />
     <link rel="stylesheet" href="structure-map.css?v=20261114f" />
   </head>
   <body>
@@ -318,10 +318,30 @@
             <div class="ad-ab" id="adAb"></div>
             <div class="ad-ab-start"><label for="adAbStart">비교 시작일</label><input id="adAbStart" type="date" /><button type="button" class="msg-choice" id="adAbAuto" hidden>자동 날짜로</button></div>
             <details class="ad-form-details" id="adAbWeeksWrap"><summary>주별 보기</summary><div class="table-wrap"><table class="ad-table" id="adAbWeeks"></table></div></details>
-            <p class="ad-note">위의 기간·매체 선택과 따로 계산해요 · 매일 아침에 어제까지 저장돼요 · 노출이 300회가 되기 전의 차이는 우연일 수 있어요.</p>
+            <p class="ad-note">위의 기간·매체 선택과 따로 계산해요 · 매일 아침에 어제까지 저장돼요.</p>
           </section>
 
-          <section class="panel ad-block"><h3>지역별 효율</h3><div class="msg-choices" id="adRegionSort" role="group" aria-label="지역 정렬 순서"></div><p class="ad-note" id="adRegionSortNote">매출 순은 판매 화면의 "광고로 오셨나요?" 기록이 쌓이면 누를 수 있어요.</p><div class="table-wrap"><table class="ad-table" id="adRegionTable"></table></div><p class="ad-note" id="adRegionIdle" hidden></p><p class="ad-note">클릭률 = 클릭 ÷ 노출 · "참고만"은 클릭이 10회 미만이에요.</p></section>
+          <section class="panel ad-block" id="adNaverDetail" hidden>
+            <h3>네이버 자세히 보기</h3>
+            <div class="msg-choices" id="adNaverPeriod" role="group" aria-label="네이버 자세히 보기 기간"></div>
+            <p class="ad-ab-period" id="adNaverSummary" role="status"></p>
+            <div id="adNaverBody"></div>
+            <p class="ad-note">네이버에서 바로 불러와요(저장하지 않아요) · 위의 기간 선택과 따로예요 · 순위는 작을수록 위에 보여요 · 지역은 시·도까지만 알 수 있어요.</p>
+          </section>
+
+          <section class="panel ad-block" id="adDaangnDetail" hidden>
+            <h3>당근 자세히 보기</h3>
+            <div class="msg-choices" id="adDaangnPeriod" role="group" aria-label="당근 자세히 보기 기간"></div>
+            <p class="ad-ab-period" id="adDaangnSummary" role="status"></p>
+            <h4 class="ad-naver-title">검색어</h4>
+            <div class="msg-choices" id="adDaangnSort" role="group" aria-label="검색어 정렬"></div>
+            <div class="table-wrap"><table class="ad-table" id="adKeywordTable"></table></div>
+            <button type="button" class="msg-choice" id="adKeywordMore" hidden></button>
+            <div id="adDaangnHourBox"></div>
+            <p class="ad-note">위의 기간 선택과 따로예요 · 매일 아침에 어제까지 저장돼요 · 시간대의 위(노출)와 아래(클릭)는 눈금이 달라요.</p>
+          </section>
+
+          <section class="panel ad-block"><h3>지역별 효율</h3><div class="msg-choices" id="adRegionSort" role="group" aria-label="지역 정렬 순서"></div><p class="ad-note" id="adRegionSortNote">매출 순은 판매 화면의 "광고로 오셨나요?" 기록이 쌓이면 누를 수 있어요.</p><div class="table-wrap"><table class="ad-table" id="adRegionTable"></table></div><p class="ad-note" id="adRegionIdle" hidden></p><p class="ad-note">클릭률 = 클릭 ÷ 노출</p></section>
 
           <section class="panel ad-block" id="adInsightsSection" hidden><h3>주의 필요</h3><ul class="ad-insights" id="adInsights"></ul></section>
 
@@ -353,7 +373,6 @@
           <section class="panel ad-block" id="adEntry">
             <h3>광고 데이터 가져오기</h3>
             <div class="ad-api" id="adApiStatus"></div>
-            <div class="msg-choices" id="adDemoSlot"></div>
           </section>
         </section>
 
@@ -580,9 +599,9 @@
     <script src="config.js"></script>
     <script src="qr-code.js?v=20261129a"></script>
     <script src="messaging-core.js?v=20261129a"></script>
-    <script src="ad-core.js?v=20261130a"></script>
-    <script src="ad-api.js?v=20261129a"></script>
+    <script src="ad-core.js?v=20261130i"></script>
+    <script src="ad-api.js?v=20261130e"></script>
     <script src="app.js?v=20261129a"></script>
-    <script src="ad-view.js?v=20261130c"></script>
+    <script src="ad-view.js?v=20261130i"></script>
   </body>
 </html>

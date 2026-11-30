@@ -82,7 +82,13 @@
     const rows = (Array.isArray(result.body.rows) ? result.body.rows : []).map((raw) => normalizeAdPerformance(raw, 'naver', syncedAt)).filter((row) => row.date && row.campaign_name);
     return { connected: true, rows, skipped: toInt(result.body.skipped), failed: toInt(result.body.failed), truncated: result.body.truncated === true, message: '' };
   }
+  // 시간대·기기·지역·요일·평균 순위(저장하지 않고 화면에서 바로 본다). 값이 없으면 detail은 null.
+  async function fetchNaverDetail({ from, to } = {}, invoke) {
+    const result = await callSync(invoke, { action: 'detail', from, to });
+    const detail = result.body?.detail || null;
+    return { connected: result.connected, detail, failed: toInt(result.body?.failed), message: detail ? '' : result.message || '자세한 값을 받지 못했어요. 잠시 뒤 다시 눌러 주세요.' };
+  }
   async function fetchDaangnAdsPerformance(/* { from, to } */) { return { ...NOT_CONNECTED }; }
 
-  return { normalizeAdPerformance, toDbRow, checkNaverStatus, fetchNaverAdsPerformance, fetchDaangnAdsPerformance, NOT_CONNECTED };
+  return { normalizeAdPerformance, toDbRow, checkNaverStatus, fetchNaverAdsPerformance, fetchNaverDetail, fetchDaangnAdsPerformance, NOT_CONNECTED };
 });

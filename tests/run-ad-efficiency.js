@@ -61,46 +61,34 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
       assert.ok(await page.locator('#adFilterPlatform').isVisible());
     });
 
-    const realCount = await apiJson(page, 'ad_performance?select=id&limit=1');
-    await step('빈 데이터 안내: 실제 데이터가 없으면 입력 방법과 예시 보기 버튼을 알려 준다', async () => {
-      if ((realCount.body || []).length) return console.log('     (실제 광고 데이터가 이미 있어 건너뜀)');
-      assert.ok((await page.locator('#adMode').innerText()).includes('아직 입력된 광고 데이터가 없어요'));
-      assert.ok(await page.locator('#adMockOn').isVisible());
-      assert.strictEqual(await page.locator('#adKpi .ad-kpi-card').count(), 3); // 값이 없는 칸은 보이지 않는다
+    await step('가상 데이터 버튼과 "참고만" 표시가 없다', async () => {
+      assert.strictEqual(await page.locator('#adMockOn, #adMockOff, #adDemoSlot').count(), 0);
+      assert.ok(!/예시|참고만|우연/.test(await page.locator('#adEfficiency').innerText()));
     });
 
-    await step('예시 데이터: 눈에 띄는 안내, KPI 6개, 접힌 막대그래프, 지역 7줄', async () => {
-      await page.click('#adMockOn');
-      assert.ok((await page.locator('#adMode').innerText()).includes('예시 데이터'));
-      assert.strictEqual(await page.locator('#adKpi .ad-kpi-card').count(), 6);
-      assert.ok((await page.locator('#adTrend .ad-bar-col').count()) >= 4);
-      assert.strictEqual(await page.locator('#adTrend .ad-key').count(), 2);
-      assert.strictEqual(await page.locator('#adRegionTrend tbody tr').count(), 7);
-      assert.strictEqual(await page.locator('#adRegionTable tbody tr').count(), 7);
+    await step('날짜별 추이: 노출·클릭 선 두 개가 한 그래프에 있고 날짜를 누르면 그날 값이 보인다', async () => {
       assert.strictEqual(await page.locator('#adTrendWrap').getAttribute('open'), null);
-      assert.ok(!(await page.locator('#adAbSection').isVisible())); // 예시 데이터에는 비교 중인 광고가 없다
-      assert.strictEqual(await page.locator('#adExperiments').getAttribute('open'), null);
-      await page.click('#adExperiments > summary');
+      await page.click('#adTrendWrap > summary');
+      if (!(await page.locator('#adTrend svg.ad-line').count())) return console.log('     (이 기간에 광고 데이터가 없어 건너뜀)');
+      assert.strictEqual(await page.locator('#adTrend svg.ad-line').count(), 1);
+      assert.strictEqual(await page.locator('#adTrend .ad-line-path').count(), 2);
+      await page.locator('#adTrend .ad-line-hit').first().click();
+      assert.match(await page.locator('#adTrend .ad-line-readout').innerText(), /노출 .*클릭 .*광고비/);
     });
 
-    await step('예시 데이터: 계산 가능한 실험은 증분 매출·증분 ROAS를 보이고, 비교 지역 없는 실험은 이유를 알려 준다', async () => {
-      assert.strictEqual(await page.locator('#adKpi').getAttribute('data-state'), 'ok');
-      const cards = await page.locator('#adExperimentList .ad-exp').allInnerTexts();
-      assert.ok(cards.some((t) => t.includes('추정 증분') && t.includes('증분 ROAS')));
-      assert.ok(cards.some((t) => t.includes('계산하지 않았어요') && t.includes('비교 지역')));
-    });
-
-    await step('예시 데이터: 주의 필요 문장은 관찰 표현이고 보장·추천 표현이 없다', async () => {
-      const text = await page.locator('#adInsights').innerText();
-      assert.ok((await page.locator('#adInsights li').count()) > 0);
-      assert.ok(!/보장|반드시|최저가|치료|추천/.test(text));
-    });
-
-    await step('필터: 매체·기간을 바꾸면 값이 바뀌고, 잘못된 기간은 막는다', async () => {
-      const both = await kpiText(page);
-      await page.click('#adFilterPlatform >> text=당근');
-      assert.notStrictEqual(await kpiText(page), both);
+    await step('당근 자세히 보기: 검색어 표와 0~23시 그래프가 있고, 네이버만 고르면 숨는다', async () => {
+      if (!(await page.locator('#adDaangnDetail').isVisible())) return console.log('     (저장된 검색어·시간대 값이 없어 건너뜀)');
+      assert.ok((await page.locator('#adKeywordTable tbody tr').count()) >= 1);
+      assert.strictEqual(await page.locator('#adDaangnHours .ad-bar-axis li').count(), 24);
+      await page.click('#adDaangnSort >> text=보였는데 클릭 없음');
+      const clicks = await page.locator('#adKeywordTable tbody tr td:nth-child(3)').allInnerTexts();
+      assert.ok(clicks.every((c) => c === '0'), clicks.join(','));
+      await page.click('#adFilterPlatform >> text=네이버');
+      assert.ok(!(await page.locator('#adDaangnDetail').isVisible()));
       await page.click('#adFilterPlatform >> text=둘 다');
+    });
+
+    await step('필터: 잘못된 기간은 막는다 · 캠페인 표와 직접 입력·CSV 칸은 없다', async () => {
       await page.click('#adFilterPeriod >> text=사용자 지정');
       await page.fill('#adFrom', daysAgo(1)); await page.fill('#adTo', daysAgo(5));
       assert.ok(await page.locator('#adCustomWarn').isVisible());
@@ -108,12 +96,8 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
       await page.fill('#adFrom', daysAgo(5)); await page.fill('#adTo', daysAgo(1));
       assert.ok(!(await page.locator('#adCustomWarn').isVisible()));
       await page.click('#adFilterPeriod >> text=최근 30일');
-    });
-
-    await step('실제 데이터로 돌아온다 · 캠페인 표와 직접 입력·CSV 칸은 없다', async () => {
-      await page.click('#adMockOff');
-      assert.ok(!(await page.locator('#adMode').isVisible()));
       assert.strictEqual(await page.locator('#adCampaignTable, #adManualForm, #adCsvFile, #adSlotTable, #adPlatformTable, #adFilterRegion').count(), 0);
+      await page.click('#adExperiments > summary');
     });
 
     await step('지역 실험: 저장하면 목록에 나오고 비교 지역이 없으면 계산하지 않는다고 알려 준다', async () => {
@@ -250,10 +234,6 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
       const rows = await apiJson(page, `ad_performance?select=id&campaign_name=like.${like}`);
       assert.equal(rows.body.length, 2);
     });
-    await step('네이버 가져오기: 예시 데이터를 켜면 버튼이 잠긴다', async () => {
-      await syncPage.click('#adMockOn');
-      await syncPage.waitForFunction(() => document.querySelector('#adNaverSync')?.disabled === true);
-    });
     await syncPage.close();
 
     // ---- 화면 크기 ----
@@ -261,15 +241,14 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
       await step(`${w}px: 광고 효율 화면에 가로 넘침이 없고 표는 상자 안에서 스크롤된다`, async () => {
         await page.setViewportSize({ width: w, height: h });
         await page.click('#adNav');
-        await page.waitForSelector('#adMockOn');
-        await page.click('#adMockOn');
+        await page.waitForSelector('#adKpi .ad-kpi-card');
+        if (!(await page.locator('#adTrendWrap').getAttribute('open') === '')) await page.click('#adTrendWrap > summary');
         await page.waitForTimeout(300);
         const metrics = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth, wraps: [...document.querySelectorAll('#adEfficiency .table-wrap')].map((x) => [x.scrollWidth, x.clientWidth]) }));
         assert.ok(metrics.doc <= metrics.win + 1, `문서 가로 ${metrics.doc} > 화면 ${metrics.win}`);
         // 카드가 좁은 화면에서도 글자가 잘리지 않는다(넘침 없음)
         const cutoff = await page.evaluate(() => [...document.querySelectorAll('#adKpi .ad-kpi-card')].filter((c) => c.scrollWidth > c.clientWidth + 1).length);
         assert.strictEqual(cutoff, 0);
-        await page.click('#adMockOff');
       });
     }
     await page.setViewportSize({ width: 1440, height: 900 });

@@ -1,7 +1,7 @@
 // 네이버 검색광고 성과 가져오기(Supabase Edge Function). 읽기 전용: 네이버에서 읽어 정리된 결과만 돌려주고 DB에는 쓰지 않는다.
 // 비밀값은 함수의 Secrets에만 둔다: NAVER_ADS_API_KEY, NAVER_ADS_SECRET_KEY, NAVER_ADS_CUSTOMER_ID
 // 호출: POST { action: 'status' } 또는 { from: 'YYYY-MM-DD', to: 'YYYY-MM-DD' } (관리자 로그인 토큰 필요)
-import { MAX_CAMPAIGNS, NAVER_BASE, checkRange, rawRowsFromStats, signNaver, statsQuery } from './mapping.mjs';
+import { NAVER_BASE, checkRange, collectNaverDetail, collectNaverStats, signNaver } from './mapping.mjs';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -58,21 +58,8 @@ Deno.serve(async (req) => {
   if (problem) return json({ connected: true, rows: [], error: 'range', message: problem }, 400);
 
   try {
-    const campaigns = await naver('GET', '/ncc/campaigns', null, cred);
-    if (campaigns.status !== 200 || !Array.isArray(campaigns.body)) {
-      return json({ connected: true, rows: [], error: `naver_${campaigns.status}`, message: campaigns.status === 401 || campaigns.status === 403 ? '네이버가 키를 받아들이지 않았어요. 키와 고객 ID를 확인해 주세요.' : '네이버에서 캠페인을 가져오지 못했어요.' });
-    }
-    const list = campaigns.body.filter((c: any) => c?.nccCampaignId).slice(0, MAX_CAMPAIGNS);
-    const rows: unknown[] = []; let skipped = 0; let failed = 0;
-    for (let i = 0; i < list.length; i += 4) {
-      const results = await Promise.all(list.slice(i, i + 4).map(async (c: any) => ({ c, r: await naver('GET', '/stats', statsQuery(c.nccCampaignId, input.from, input.to), cred) })));
-      for (const { c, r } of results) {
-        if (r.status !== 200) { failed += 1; continue; }
-        const mapped = rawRowsFromStats(r.body, c.name);
-        rows.push(...mapped.rows); skipped += mapped.skipped;
-      }
-    }
-    return json({ connected: true, rows, skipped, failed, campaigns: list.length, truncated: campaigns.body.length > list.length });
+    const collect = input.action === 'detail' ? collectNaverDetail : collectNaverStats;
+    return json(await collect((uri: string, query: Record<string, string> | null) => naver('GET', uri, query, cred), input.from, input.to));
   } catch {
     return json({ connected: true, rows: [], error: 'network', message: '네이버에 연결하지 못했어요. 잠시 뒤 다시 눌러 주세요.' });
   }

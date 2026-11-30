@@ -31,6 +31,75 @@ export function checkRange(from, to) {
   return null;
 }
 
+const campaignError = (status) => ({ connected: true, rows: [], error: `naver_${status}`, message: status === 401 || status === 403 ? '네이버가 키를 받아들이지 않았어요. 키와 고객 ID를 확인해 주세요.' : '네이버에서 캠페인을 가져오지 못했어요.' });
+
+// 자세히 보기: 구분 이름(네이버) → 화면에 넘기는 이름
+const DETAIL_BREAKDOWNS = { hh24: 'hours', pcMblTp: 'devices', regnNo: 'regions', dayw: 'weekdays' };
+const RANK_FIELDS = { avgRnk: 'all', pcNxAvgRnk: 'pc', mblNxAvgRnk: 'mobile' };
+
+// 기간 전체의 합계·평균 노출 순위와 시간대·기기·지역(시·도)·요일별 합계. 캠페인이 여러 개면 합치고, 순위는 노출 수로 가중 평균한다.
+// 네이버는 이 구분을 날짜별 나눔(timeIncrement)과 함께 주지 않는다.
+export async function collectNaverDetail(get, from, to) {
+  const campaigns = await get('/ncc/campaigns', null);
+  if (campaigns.status !== 200 || !Array.isArray(campaigns.body)) return campaignError(campaigns.status);
+  const list = campaigns.body.filter((c) => c?.nccCampaignId).slice(0, MAX_CAMPAIGNS);
+  const totals = { impressions: 0, clicks: 0, spend: 0 };
+  const ranks = Object.fromEntries(Object.values(RANK_FIELDS).map((key) => [key, { sum: 0, weight: 0 }]));
+  const groups = Object.fromEntries(Object.values(DETAIL_BREAKDOWNS).map((key) => [key, new Map()]));
+  let failed = 0;
+  const add = (target, item) => { target.impressions += num(item.impCnt); target.clicks += num(item.clkCnt); target.spend += num(item.salesAmt); };
+  const timeRange = JSON.stringify({ since: from, until: to });
+  for (const campaign of list) {
+    // id가 아니라 ids로 물어야 기간 합계와 구분(breakdowns)이 온다(2026-11-30 실제 응답으로 확인).
+    const base = { ids: campaign.nccCampaignId, timeRange };
+    const [sum, ...parts] = await Promise.all([
+      get('/stats', { ...base, fields: JSON.stringify(['impCnt', 'clkCnt', 'salesAmt', ...Object.keys(RANK_FIELDS)]) }),
+      ...Object.keys(DETAIL_BREAKDOWNS).map((breakdown) => get('/stats', { ...base, fields: JSON.stringify(['impCnt', 'clkCnt', 'salesAmt']), breakdown }))
+    ]);
+    if (sum.status !== 200) failed += 1;
+    else for (const item of sum.body?.data || []) {
+      add(totals, item);
+      for (const [field, key] of Object.entries(RANK_FIELDS)) {
+        if (num(item[field]) && num(item.impCnt)) { ranks[key].sum += num(item[field]) * num(item.impCnt); ranks[key].weight += num(item.impCnt); }
+      }
+    }
+    Object.values(DETAIL_BREAKDOWNS).forEach((key, index) => {
+      const response = parts[index];
+      if (response.status !== 200) { failed += 1; return; }
+      for (const part of (response.body?.data || []).flatMap((item) => item.breakdowns || [])) {
+        const name = String(part.name || '').trim();
+        if (!name) continue;
+        if (!groups[key].has(name)) groups[key].set(name, { name, impressions: 0, clicks: 0, spend: 0 });
+        add(groups[key].get(name), part);
+      }
+    });
+  }
+  const detail = {
+    totals,
+    ranks: Object.fromEntries(Object.entries(ranks).map(([key, r]) => [key, r.weight ? r.sum / r.weight : null])),
+    ...Object.fromEntries(Object.entries(groups).map(([key, map]) => [key, [...map.values()]]))
+  };
+  return { connected: true, detail, failed };
+}
+
+// 캠페인 목록을 읽고 캠페인별 일별 성과를 모은다. get(경로, 쿼리) → { status, body }는 부르는 쪽(서명·네트워크)이 넣어 준다.
+export async function collectNaverStats(get, from, to) {
+  const campaigns = await get('/ncc/campaigns', null);
+  if (campaigns.status !== 200 || !Array.isArray(campaigns.body)) return campaignError(campaigns.status);
+  const list = campaigns.body.filter((c) => c?.nccCampaignId).slice(0, MAX_CAMPAIGNS);
+  const rows = []; let skipped = 0; let failed = 0;
+  for (let i = 0; i < list.length; i += 4) {
+    const results = await Promise.all(list.slice(i, i + 4).map(async (c) => ({ c, r: await get('/stats', statsQuery(c.nccCampaignId, from, to)) })));
+    for (const { c, r } of results) {
+      if (r.status !== 200) { failed += 1; continue; }
+      const mapped = rawRowsFromStats(r.body, c.name);
+      // 노출·클릭·광고비가 모두 0인 날(광고가 없던 날)은 저장하지 않는다.
+      rows.push(...mapped.rows.filter((row) => row.impCnt || row.clkCnt || row.salesAmt || row.ccnt)); skipped += mapped.skipped;
+    }
+  }
+  return { connected: true, rows, skipped, failed, campaigns: list.length, truncated: campaigns.body.length > list.length };
+}
+
 export function statsQuery(campaignId, from, to) {
   return { id: campaignId, fields: JSON.stringify(STAT_FIELDS), timeRange: JSON.stringify({ since: from, until: to }), timeIncrement: '1' };
 }

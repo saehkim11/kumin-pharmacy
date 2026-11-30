@@ -1,4 +1,4 @@
-// 광고 효율 화면 캡처(예시 데이터)(눈으로 확인용). 실행: node tests/shot-messaging.js <출력폴더> [접두어]
+// 광고 효율 화면 캡처(눈으로 확인용). 실행: node tests/shot-ad.js <출력폴더> [접두어]
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
 const fs = require('fs'); const path = require('path'); const http = require('http');
@@ -20,7 +20,7 @@ const wait = (url) => new Promise((res, rej) => { const t = Date.now(); const go
       await page.click('#loginForm button[type="submit"]');
       await page.waitForFunction(() => document.querySelector('#loginButton')?.textContent === '로그아웃', { timeout: 60000 });
       await page.waitForSelector('#adNav', { state: 'visible', timeout: 15000 });
-      await page.click('#adNav'); await page.waitForSelector('#adMockOn'); await page.click('#adMockOn'); await page.waitForTimeout(800);
+      await page.click('#adNav'); await page.waitForSelector('#adKpi .ad-kpi-card'); await page.waitForTimeout(800);
       
       await page.screenshot({ path: path.join(out, `${prefix}-${w}.png`), fullPage: true });
       await ctx.close();

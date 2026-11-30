@@ -6,12 +6,12 @@
   const $ = (selector) => document.querySelector(selector);
 
   const state = {
-    mode: 'real', loaded: false, loading: false, loadError: false,
-    real: { ads: [], sales: [], experiments: [] }, mock: null,
+    loaded: false, loading: false, loadError: false,
+    real: { ads: [], sales: [], experiments: [], daangn: [] },
     filters: { period: '30d', from: '', to: '', platform: '' },
-    regionSort: 'clicks', regionTrend: 'impressions', abStart: '', started: false
+    regionSort: 'clicks', regionTrend: 'impressions', abStart: '', daangn: { period: '30d', sort: 'impressions', all: false }, naver: { connected: false, period: '7d', loading: false, result: null, request: 0 }, started: false
   };
-  const data = () => (state.mode === 'mock' ? state.mock : state.real);
+  const data = () => state.real;
   // 지금 하고 있는 문구 비교. ads는 [기존 광고, 새 광고] 순서이고 id는 당근 광고 번호다. 테스트가 바뀌면 여기만 고친다.
   const AB_TEST = {
     target: 300,
@@ -27,7 +27,6 @@
     try { if (value) localStorage.setItem(AB_START_KEY, value); else localStorage.removeItem(AB_START_KEY); } catch { /* 저장이 막혀도 화면은 동작한다 */ }
     renderAll();
   }
-  const isMock = () => state.mode === 'mock';
 
   // ---------- 작은 도구 ----------
   function el(tag, className, text) {
@@ -57,10 +56,12 @@
   async function loadReal() {
     state.loading = true; state.loadError = false;
     try {
-      const [ads, attributions, experiments] = await Promise.all([
+      const [ads, attributions, experiments, daangn] = await Promise.all([
         apiAll('ad_performance?select=*&order=perf_date.asc,id.asc'),
         apiAll('sale_ad_attribution?select=sale_id,source_platform,region,confidence,ad_code,sales(sold_at,total_amount,status)&order=sale_id.asc'),
-        apiAll('ad_experiments?select=*&order=start_date.desc,id.desc')
+        apiAll('ad_experiments?select=*&order=start_date.desc,id.desc'),
+        // 당근 검색어·시간대는 없어도 나머지 화면은 보여야 한다.
+        apiAll('daangn_ad_detail?select=perf_date,kind,label,impressions,clicks,spend&order=perf_date.asc,id.asc').catch(() => [])
       ]);
       const sales = attributions
         .filter((row) => row.sales && row.sales.status !== 'cancelled')
@@ -68,7 +69,7 @@
           sale_date: MessagingCore.toKstDate(row.sales.sold_at), sale_time: MessagingCore.toKstTime(row.sales.sold_at), amount: Number(row.sales.total_amount) || 0,
           platform: row.source_platform, region: row.region || '', confidence: row.confidence, ad_code: row.ad_code || ''
         }));
-      state.real = { ads, sales, experiments };
+      state.real = { ads, sales, experiments, daangn };
       state.loaded = true;
     } catch { state.loadError = true; }
     state.loading = false;
@@ -99,32 +100,16 @@
   function renderMode() {
     const box = $('#adMode');
     const children = [];
-    if (state.loadError && !isMock()) {
+    if (state.loadError) {
       children.push(el('p', 'ad-mode-text is-warn', '광고 데이터를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.'));
       const retry = el('button', 'msg-choice', '다시 불러오기'); retry.type = 'button'; retry.addEventListener('click', reload); children.push(retry);
-    } else if (isMock()) {
-      children.push(el('p', 'ad-mode-text is-mock', '예시 데이터예요 — 실제 광고 기록이 아니라 화면을 보여 주기 위해 만든 가상의 숫자입니다.'));
-      const back = el('button', 'msg-choice', '실제 데이터 보기'); back.type = 'button'; back.id = 'adMockOff'; back.addEventListener('click', () => setMode('real')); children.push(back);
     } else if (!state.loaded) {
       children.push(el('p', 'ad-mode-text', '광고 데이터를 불러오는 중이에요…'));
     } else if (!state.real.ads.length) {
       children.push(el('p', 'ad-mode-text', '아직 입력된 광고 데이터가 없어요. 아래 "광고 데이터 가져오기"에서 가져오거나 담당자에게 요청해 주세요.'));
-      const demo = el('button', 'msg-choice', '예시 데이터로 화면 보기'); demo.type = 'button'; demo.id = 'adMockOn'; demo.addEventListener('click', () => setMode('mock')); children.push(demo);
     }
-    // 실제 데이터를 잘 보고 있을 때는 위 안내를 숨기고, 예시 보기 버튼은 맨 아래에 둔다.
-    const slot = [];
-    if (!children.length) {
-      const demo = el('button', 'msg-choice', '예시 데이터로 보기'); demo.type = 'button'; demo.id = 'adMockOn'; demo.addEventListener('click', () => setMode('mock')); slot.push(demo);
-    }
-    $('#adDemoSlot').replaceChildren(...slot);
     box.hidden = !children.length;
-    box.className = `ad-mode${isMock() ? ' is-mock' : ''}`;
     box.replaceChildren(...children);
-  }
-  function setMode(mode) {
-    state.mode = mode;
-    if (mode === 'mock' && !state.mock) state.mock = Ad.buildMockData(getLocalDate());
-    renderAll();
   }
 
   // ---------- KPI ----------
@@ -195,9 +180,93 @@
       result.weeks.map((week) => ({ cells: [`${fmtDate(week.from)}~${fmtDate(week.to)}`, ...week.ads.flatMap((ad) => [fmtInt(ad.impressions), fmtInt(ad.clicks)])] })), '');
   }
 
+  // ---------- 네이버 자세히 보기(저장하지 않고 바로 조회) ----------
+  // 로컬 서버에서만 오늘까지 볼 수 있어 "오늘" 버튼도 로컬에서만 보인다.
+  async function loadNaverDetail() {
+    const n = state.naver;
+    if (!n.connected) return;
+    const request = (n.request += 1);
+    const today = getLocalDate();
+    const to = window.LOCAL_FUNCTIONS_URL ? today : Ad.addDays(today, -1);
+    const days = { today: 1, '7d': 7, '30d': 30 }[n.period];
+    n.loading = true; renderNaverDetail();
+    let result;
+    try { result = await window.AdApi.fetchNaverDetail({ from: Ad.addDays(to, -(days - 1)), to }, invokeFunction); }
+    catch { result = { detail: null, message: '네이버에서 불러오지 못했어요. 기간 버튼을 다시 눌러 주세요.' }; }
+    if (request !== n.request) return; // 그 사이에 다른 기간을 눌렀다
+    n.loading = false; n.result = result; renderNaverDetail();
+  }
+  // 기기·지역은 막대 없이 숫자만 보여 준다.
+  function shareStats(title, items) {
+    const box = el('div', 'ad-stat'); box.append(el('h4', '', title));
+    const list = el('dl');
+    items.forEach((item) => {
+      const row = el('div');
+      row.append(el('dt', '', item.name), el('dd', '', `${fmtInt(item.impressions)}회 (${Math.round(item.share * 100)}%)${item.clicks ? ` · 클릭 ${fmtInt(item.clicks)}` : ''}`));
+      list.append(row);
+    });
+    box.append(list);
+    return box;
+  }
+  // 위 줄은 노출, 아래 줄은 클릭(눈금이 서로 다르다). items: [{ label, impressions, clicks }]
+  function pairChart(id, name, days, clickText = (n) => `${fmtInt(n)}회`) {
+    const maxViews = Math.max(...days.map((d) => d.impressions), 1); const maxClicks = Math.max(...days.map((d) => d.clicks), 1);
+    const line = (kind, what, cells) => { const list = el('ul', `ad-bar-line is-${kind}`); list.setAttribute('aria-label', `${name} ${what}`); list.append(...cells); return list; };
+    const axis = el('ul', 'ad-bar-axis');
+    axis.append(...days.map((d) => { const item = el('li', 'ad-bar-col'); item.append(el('p', 'ad-bar-label', d.label)); return item; }));
+    const inner = el('div', 'ad-bars-inner');
+    inner.append(
+      el('p', 'ad-key is-view', '노출'),
+      line('view', '노출', days.map((d) => barCell('view', d.impressions, maxViews, fmtShortCount(d.impressions)))),
+      el('p', 'ad-key is-click', '클릭'),
+      line('click', '클릭', days.map((d) => barCell('click', d.clicks, maxClicks, clickText(d.clicks)))),
+      axis
+    );
+    const chart = el('div', 'ad-bars ad-pair'); chart.id = id; chart.append(inner);
+    return chart;
+  }
+  function renderNaverDetail() {
+    const n = state.naver;
+    const section = $('#adNaverDetail');
+    section.hidden = !n.connected || state.filters.platform === 'daangn';
+    if (section.hidden) return;
+    const options = [...(window.LOCAL_FUNCTIONS_URL ? [{ value: 'today', label: '오늘' }] : []), { value: '7d', label: '최근 7일' }, { value: '30d', label: '최근 30일' }];
+    makeChips($('#adNaverPeriod'), options, (v) => n.period === v, (v) => { n.period = v; loadNaverDetail(); });
+    const summary = $('#adNaverSummary'); const body = $('#adNaverBody');
+    if (n.loading || !n.result) { summary.textContent = '네이버에서 불러오는 중이에요…'; body.replaceChildren(); return; }
+    if (!n.result.detail) { summary.textContent = n.result.message; body.replaceChildren(); return; }
+    const view = Ad.naverDetailView(n.result.detail);
+    if (!view.totals.impressions) { summary.textContent = '이 기간에는 네이버 광고가 보인 기록이 없어요.'; body.replaceChildren(); return; }
+    summary.textContent = `${view.summary}${n.result.failed ? ' (일부 값은 받지 못했어요.)' : ''}`;
+    const rank = (value) => (value ? `${value.toFixed(1)}번째` : '—');
+    const cards = el('div', 'ad-kpi ad-naver-kpi');
+    cards.append(
+      kpiCard('노출', `${fmtInt(view.totals.impressions)}회`),
+      kpiCard('클릭', `${fmtInt(view.totals.clicks)}회`),
+      kpiCard('광고비', fmtWon(view.totals.spend)),
+      kpiCard('평균 노출 순위', rank(view.ranks.all), `모바일 ${rank(view.ranks.mobile)} · PC ${rank(view.ranks.pc)}`)
+    );
+    const children = [cards];
+    let chart = null;
+    if (view.hours.length) {
+      const max = Math.max(...view.hours.map((h) => h.impressions), 1);
+      const bars = el('ul', 'ad-bar-line is-view'); bars.setAttribute('aria-label', '시간대별 노출');
+      bars.append(...view.hours.map((h) => barCell('view', h.impressions, max, fmtShortCount(h.impressions), h.clicks ? `클릭 ${fmtInt(h.clicks)}` : '')));
+      const axis = el('ul', 'ad-bar-axis');
+      axis.append(...view.hours.map((h) => { const item = el('li', 'ad-bar-col'); item.append(el('p', 'ad-bar-label', h.label)); return item; }));
+      const inner = el('div', 'ad-bars-inner'); inner.append(bars, axis);
+      chart = el('div', 'ad-bars'); chart.id = 'adNaverHours'; chart.append(inner);
+      children.push(el('h4', 'ad-naver-title', '시간대별 노출'), chart);
+    }
+    const pair = el('div', 'ad-stat-pair'); pair.append(shareStats('기기', view.devices), shareStats('지역(시·도)', view.regions));
+    children.push(pair);
+    if (view.weekdays.length) children.push(el('h4', 'ad-naver-title', '요일별 노출·클릭'), pairChart('adNaverWeek', '요일별', view.weekdays));
+    body.replaceChildren(...children);
+    if (chart) chart.scrollLeft = chart.scrollWidth;
+  }
+
   // ---------- 추이 막대그래프(라이브러리 없음) ----------
   // 좁은 칸에 들어가도록 큰 금액은 "만" 단위로 줄인다.
-  const fmtShortWon = (n) => (n >= 10000 ? `${Math.round(n / 10000).toLocaleString('ko-KR')}만원` : fmtWon(n));
   const fmtShortCount = (n) => (n >= 10000 ? `${Math.round(n / 10000).toLocaleString('ko-KR')}만` : fmtInt(n));
   // 막대 한 칸: 값(필요하면 둘째 줄)과 막대. 높이는 같은 줄의 가장 큰 값을 기준으로 한다.
   // 높이를 %로 주면 값 글자와 합쳐 칸을 넘을 때 줄어들어 값이 달라도 같아 보이므로, 막대가 쓸 수 있는 px 안에서 계산한다.
@@ -241,43 +310,111 @@
     }));
     table.append(thead, tbody);
     const wrap = el('div', 'table-wrap'); wrap.append(table);
-    box.append(el('h4', '', '지역별'), chips, wrap, el('p', 'ad-note', clicksView ? '진할수록 클릭이 많아요 · %는 클릭률이에요 · 클릭이 몇 회 안 되면 차이는 우연일 수 있어요.' : '진할수록 노출이 많아요.'));
+    box.append(el('h4', '', '지역별'), chips, wrap, el('p', 'ad-note', clicksView ? '진할수록 클릭이 많아요 · %는 클릭률이에요.' : '진할수록 노출이 많아요.'));
     return { box, wrap };
   }
-  // 노출과 클릭은 크기가 많이 달라 위아래 두 줄로 나눠 그리고, 날짜와 광고비는 맨 아래에 한 번만 적는다.
+  // ---------- 당근 자세히 보기(검색어·시간대) ----------
+  const DAANGN_SORTS = [{ value: 'impressions', label: '노출 많은 순' }, { value: 'clicks', label: '클릭 많은 순' }, { value: 'noclick', label: '보였는데 클릭 없음' }];
+  const KEYWORD_ROWS = 15;
+  function renderDaangnDetail() {
+    const d = state.daangn;
+    const section = $('#adDaangnDetail');
+    const rows = data().daangn;
+    section.hidden = !rows.length || state.filters.platform === 'naver';
+    if (section.hidden) return;
+    makeChips($('#adDaangnPeriod'), [{ value: '7d', label: '최근 7일' }, { value: '30d', label: '최근 30일' }], (v) => d.period === v, (v) => { d.period = v; d.all = false; renderDaangnDetail(); });
+    makeChips($('#adDaangnSort'), DAANGN_SORTS, (v) => d.sort === v, (v) => { d.sort = v; d.all = false; renderDaangnDetail(); });
+    const to = Ad.addDays(getLocalDate(), -1);
+    const view = Ad.daangnDetailView(rows, { from: Ad.addDays(to, d.period === '7d' ? -6 : -29), to }, d.sort);
+    $('#adDaangnSummary').textContent = view.through ? `${fmtDate(view.through)}까지 저장된 값이에요.` : '이 기간에는 저장된 값이 없어요.';
+    const shown = d.all ? view.keywords : view.keywords.slice(0, KEYWORD_ROWS);
+    renderTable($('#adKeywordTable'), ['검색어', '노출', '클릭', '클릭률', '광고비'],
+      shown.map((k) => ({ cells: [k.label, fmtInt(k.impressions), fmtInt(k.clicks), fmtPct(k.ctr), fmtWon(k.spend)] })), '해당하는 검색어가 없어요.');
+    const more = $('#adKeywordMore');
+    more.hidden = view.keywords.length <= KEYWORD_ROWS;
+    more.textContent = d.all ? '접기' : `검색어 모두 보기 (${fmtInt(view.keywords.length)}개)`;
+    const box = $('#adDaangnHourBox');
+    if (!view.hours.length) { box.replaceChildren(); return; }
+    box.replaceChildren(el('h4', 'ad-naver-title', '시간대별 노출·클릭 (0~23시)'), pairChart('adDaangnHours', '시간대별', view.hours.map((h) => ({ ...h, label: String(h.hour) })), fmtInt));
+  }
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  function svg(tag, attrs = {}, text) {
+    const node = document.createElementNS(SVG_NS, tag);
+    Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, value));
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  // 눈금의 맨 위 값: 최댓값보다 크고 반으로 나눠도 정수인 보기 좋은 수.
+  function axisTop(max) {
+    const unit = 10 ** Math.max(0, String(Math.ceil(max)).length - 1);
+    return [1, 2, 4, 6, 8, 10].map((step) => step * unit).find((top) => top >= max && top >= 2);
+  }
+  // 한 그래프에 선 두 개. 노출은 왼쪽 눈금, 클릭은 오른쪽 눈금(크기가 많이 달라 눈금을 따로 둔다). 날짜를 누르면 아래에 그날 값이 나온다.
+  function lineChart(days, width) {
+    // 한 달치는 휴대폰에서도 양쪽 눈금이 보이게 화면 폭에 맞춘다. 그보다 길면 옆으로 밀어 본다.
+    const narrow = width < 500;
+    const H = 260; const left = narrow ? 34 : 44; const right = narrow ? 24 : 34; const top = 22; const bottom = 30;
+    const W = Math.max(width, days.length * 7 + left + right);
+    const plotW = W - left - right; const plotH = H - top - bottom;
+    const x = (i) => left + (days.length === 1 ? plotW / 2 : (plotW - 16) * (i / (days.length - 1)) + 8);
+    const tops = { impressions: axisTop(Math.max(...days.map((d) => d.impressions), 1)), clicks: axisTop(Math.max(...days.map((d) => d.clicks), 1)) };
+    const y = (key, value) => top + plotH * (1 - value / tops[key]);
+    const root = svg('svg', { class: 'ad-line', width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': '날짜별 노출과 클릭 선그래프' });
+    [0, 0.5, 1].forEach((part) => {
+      const gy = top + plotH * (1 - part);
+      root.append(svg('line', { class: 'ad-line-grid', x1: left, x2: W - right, y1: gy, y2: gy }),
+        svg('text', { class: 'ad-line-axis', x: left - 6, y: gy + 4, 'text-anchor': 'end' }, fmtShortCount(tops.impressions * part)),
+        svg('text', { class: 'ad-line-axis', x: W - right + 6, y: gy + 4, 'text-anchor': 'start' }, fmtShortCount(tops.clicks * part)));
+    });
+    const cursor = svg('line', { class: 'ad-line-cursor', y1: top, y2: top + plotH });
+    root.append(cursor);
+    const step = Math.max(1, Math.ceil(days.length / Math.floor(plotW / 46)));
+    days.forEach((d, i) => { if ((days.length - 1 - i) % step === 0) root.append(svg('text', { class: 'ad-line-axis', x: x(i), y: H - 8, 'text-anchor': 'middle' }, fmtDate(d.date))); });
+    ['impressions', 'clicks'].forEach((key) => {
+      const kind = key === 'impressions' ? 'view' : 'click';
+      root.append(svg('polyline', { class: `ad-line-path is-${kind}`, points: days.map((d, i) => `${x(i)},${y(key, d[key])}`).join(' ') }));
+      const peak = Math.max(...days.map((d) => d[key]));
+      days.forEach((d, i) => {
+        const cx = x(i); const cy = y(key, d[key]);
+        const size = plotW / days.length < 14 ? 3 : 4.5;
+        root.append(kind === 'view' ? svg('circle', { class: 'ad-line-dot is-view', cx, cy, r: size }) : svg('rect', { class: 'ad-line-dot is-click', x: cx - size + 0.5, y: cy - size + 0.5, width: size * 2 - 1, height: size * 2 - 1 }));
+        // 숫자는 날이 적으면 모두, 많으면 가장 큰 날과 마지막 날에만 쓴다(클릭 0은 생략).
+        const labelled = days.length <= 10 || (d[key] === peak && days.findIndex((o) => o[key] === peak) === i) || i === days.length - 1;
+        if (!labelled || (kind === 'click' && !d[key])) return;
+        const near = kind === 'click' && Math.abs(y('impressions', d.impressions) - cy) < 22 && cy + 20 < top + plotH;
+        root.append(svg('text', { class: `ad-line-value is-${kind}`, x: cx, y: near ? cy + 18 : cy - 9, 'text-anchor': 'middle' }, fmtInt(d[key])));
+      });
+    });
+    const readout = el('p', 'ad-line-readout'); readout.setAttribute('role', 'status');
+    const pick = (i) => {
+      const d = days[i];
+      cursor.setAttribute('x1', x(i)); cursor.setAttribute('x2', x(i));
+      readout.textContent = `${fmtDate(d.date)} · 노출 ${fmtInt(d.impressions)}회 · 클릭 ${fmtInt(d.clicks)}회 · 광고비 ${fmtWon(d.spend)}`;
+    };
+    const band = days.length === 1 ? plotW : (plotW - 16) / (days.length - 1);
+    days.forEach((d, i) => {
+      const hit = svg('rect', { class: 'ad-line-hit', x: x(i) - band / 2, y: top, width: band, height: plotH + bottom });
+      hit.addEventListener('click', () => pick(i)); hit.addEventListener('pointerenter', () => pick(i));
+      root.append(hit);
+    });
+    pick(days.length - 1);
+    return { root, readout };
+  }
   function renderTrend(ctx) {
     const box = $('#adTrend');
     if (!ctx.range) { box.replaceChildren(); return; }
-    const end = Ad.chartEnd(ctx.cur, ctx.range.to, getLocalDate());
-    const buckets = end ? Ad.periodBuckets(ctx.cur, { from: ctx.range.from, to: end }) : [];
-    if (!buckets.length) { box.replaceChildren(el('p', 'ad-trend-empty', '이 기간에 어제까지의 광고 데이터가 없어요.')); return; }
-    const daily = buckets.every((b) => b.days === 1) && buckets.length <= 7;
-    const maxViews = Math.max(...buckets.map((b) => b.impressions), 1); const maxClicks = Math.max(...buckets.map((b) => b.clicks), 1);
-    const line = (kind, name, cells) => { const list = el('ul', `ad-bar-line is-${kind}`); list.setAttribute('aria-label', `${daily ? '하루별' : '7일씩 묶은'} ${name}`); list.append(...cells); return list; };
-    const axis = el('ul', 'ad-bar-axis');
-    axis.append(...buckets.map((b) => {
-      const item = el('li', 'ad-bar-col');
-      const label = el('p', 'ad-bar-label'); label.append(el('span', '', fmtDate(b.from)));
-      if (b.from !== b.to) label.append(el('span', '', `~${fmtDate(b.to)}`));
-      item.append(label, el('p', 'ad-bar-spend', fmtShortWon(b.spend)));
-      if (!daily && b.days < 7) item.append(el('p', 'ad-bar-days', `${b.days}일치`));
-      return item;
-    }));
-    const inner = el('div', 'ad-bars-inner');
-    inner.append(
-      el('p', 'ad-key is-view', '노출'),
-      line('view', '노출', buckets.map((b) => barCell('view', b.impressions, maxViews, fmtShortCount(b.impressions)))),
-      el('p', 'ad-key is-click', '클릭 (아래 %는 클릭률)'),
-      line('click', '클릭과 클릭률', buckets.map((b) => barCell('click', b.clicks, maxClicks, `${fmtInt(b.clicks)}회`, b.impressions ? fmtPct(b.clicks / b.impressions) : '—'))),
-      axis
-    );
-    const chart = el('div', 'ad-bars');
-    // 숫자가 길면 좁은 화면에서 겹치지 않게 칸을 넓히고, 상자 안에서 옆으로 밀어 본다(처음에는 최근 쪽).
-    chart.classList.toggle('is-wide', buckets.some((b) => `${fmtInt(b.clicks)}회`.length > 5 || fmtShortWon(b.spend).length > 5));
-    chart.append(inner);
-    const byRegion = regionTrend(ctx.cur, buckets);
-    box.replaceChildren(chart, el('p', 'ad-note', `${fmtDate(end)}까지예요(오늘은 빼요) · 날짜 아래 금액은 광고비예요 · 위(노출)와 아래(클릭)는 눈금이 달라요.`), byRegion.box);
-    chart.scrollLeft = chart.scrollWidth;
+    const days = Ad.dailySeries(ctx.cur, ctx.range, getLocalDate());
+    if (!days.length) { box.replaceChildren(el('p', 'ad-trend-empty', '이 기간에 어제까지의 광고 데이터가 없어요.')); return; }
+    const end = days[days.length - 1].date;
+    const keys = el('div', 'ad-line-keys');
+    keys.append(el('p', 'ad-key is-view', '노출 (왼쪽 눈금)'), el('p', 'ad-key is-click', '클릭 (오른쪽 눈금)'));
+    const wrap = el('div', 'ad-line-wrap');
+    const chart = lineChart(days, (box.clientWidth || 640) - 2); // 소수점 폭에서 가로 스크롤 막대가 생기지 않게 조금 좁게
+    wrap.append(chart.root);
+    const byRegion = regionTrend(ctx.cur, Ad.periodBuckets(ctx.cur, { from: ctx.range.from, to: end }));
+    box.replaceChildren(keys, wrap, chart.readout, el('p', 'ad-note', `${fmtDate(end)}까지예요(오늘은 빼요) · 두 선은 눈금이 달라요 · 날짜를 누르면 그날 값이 보여요.`), byRegion.box);
+    wrap.scrollLeft = wrap.scrollWidth;
     byRegion.wrap.scrollLeft = byRegion.wrap.scrollWidth;
   }
 
@@ -316,7 +453,6 @@
   }
   function regionNameCell(group) {
     const box = el('span', 'ad-region-name', group.key);
-    if (group.lowSample) box.append(el('span', 'ad-badge is-sample', '참고만'));
     return { node: box };
   }
   function ctrCell(group) {
@@ -424,7 +560,7 @@
         }
       } else resultBox.append(el('p', '', `계산하지 않았어요: ${result.reason}`));
       card.append(head, meta, resultBox);
-      if (!isMock()) {
+      {
         const actions = el('div', 'msg-choices');
         STATUSES.forEach(([value, label]) => {
           const button = el('button', 'msg-choice', label); button.type = 'button'; button.setAttribute('aria-pressed', String(e.status === value));
@@ -462,7 +598,6 @@
       event.preventDefault();
       const warn = $('#adExpWarn'); warn.hidden = true;
       const fail = (text) => { warn.textContent = text; warn.hidden = false; };
-      if (isMock()) return fail('예시 데이터를 보는 중에는 저장할 수 없어요.');
       const name = $('#adExpName').value.trim(); const start = $('#adExpStart').value; const end = $('#adExpEnd').value;
       if (!name) return fail('실험 이름을 써 주세요.');
       if (!start || !end) return fail('시작일과 종료일을 골라 주세요.');
@@ -504,9 +639,11 @@
 
   // 서버 함수 호출(키는 서버에만 있고, 여기서는 로그인 토큰만 보낸다).
   async function invokeFunction(name, body) {
-    const response = await fetch(`${config.supabaseUrl}/functions/v1/${name}`, {
+    // 이 컴퓨터의 로컬 서버(tools/local-erp-server.js)로 열었으면 그 서버의 함수를 부른다. 이때는 로그인 토큰도 보내지 않는다.
+    const local = window.LOCAL_FUNCTIONS_URL;
+    const response = await fetch(`${local || config.supabaseUrl}/functions/v1/${name}`, {
       method: 'POST',
-      headers: { apikey: config.supabasePublishableKey, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      headers: local ? { 'Content-Type': 'application/json' } : { apikey: config.supabasePublishableKey, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
     let parsed = null;
@@ -518,7 +655,8 @@
   // 네이버에서 가져온 줄을 저장한다. 직접 입력·CSV로 넣은 줄은 덮어쓰지 않고 그대로 둔다(API로 가져온 줄만 새로 고침).
   async function syncNaver(resultBox) {
     const today = getLocalDate();
-    const to = Ad.addDays(today, -1), from = Ad.addDays(today, -SYNC_DAYS);
+    // 로컬에서는 막 시작한 광고도 바로 볼 수 있게 오늘까지 가져온다(오늘 값은 다시 가져오면 새로 고쳐진다).
+    const to = window.LOCAL_FUNCTIONS_URL ? today : Ad.addDays(today, -1), from = Ad.addDays(today, -SYNC_DAYS);
     const fetched = await window.AdApi.fetchNaverAdsPerformance({ from, to }, invokeFunction);
     if (!fetched.connected || fetched.message) { resultBox.textContent = fetched.message || '네이버가 아직 연결되지 않았어요.'; return; }
     if (!fetched.rows.length) { resultBox.textContent = `${from} ~ ${to}에 가져올 성과가 없었어요.${fetched.skipped ? ` (날짜를 알 수 없는 ${fetched.skipped}줄은 제외했어요.)` : ''}`; return; }
@@ -548,8 +686,10 @@
     const button = el('button', 'login-button', `네이버에서 지금 가져오기 (최근 ${SYNC_DAYS}일)`);
     button.type = 'button'; button.id = 'adNaverSync';
     const result = el('p', 'msg-hint', ''); result.id = 'adNaverResult'; result.setAttribute('role', 'status');
-    state.syncApiButton = () => { button.disabled = !naver.connected || isMock(); button.title = isMock() ? '예시 데이터를 끄면 쓸 수 있어요.' : ''; };
+    state.syncApiButton = () => { button.disabled = !naver.connected; };
     state.syncApiButton();
+    state.naver.connected = naver.connected;
+    renderNaverDetail(); loadNaverDetail();
     button.addEventListener('click', async () => {
       button.disabled = true; result.textContent = '네이버에서 가져오는 중이에요. 잠시만 기다려 주세요…';
       try { await syncNaver(result); } catch { result.textContent = '가져오지 못했어요. 잠시 뒤 다시 눌러 주세요.'; } finally { state.syncApiButton(); }
@@ -572,7 +712,7 @@
     if (!$('#adEfficiency')) return;
     renderMode();
     const ctx = buildContext();
-    renderKpi(ctx); renderAb(); renderTrend(ctx); renderRegionTable(ctx); renderInsights(ctx);
+    renderKpi(ctx); renderAb(); renderNaverDetail(); renderDaangnDetail(); renderTrend(ctx); renderRegionTable(ctx); renderInsights(ctx);
     renderExperiments();
     if (state.syncApiButton) state.syncApiButton();
   }
@@ -583,13 +723,18 @@
     state.abStart = savedAbStart();
     renderFilters(); initExperimentForm();
     // 네이버 연결 확인은 광고 효율 메뉴를 처음 열 때만 한다(다른 화면에서 서버 함수를 부르지 않는다).
-    $('#adNav').addEventListener('click', renderApiStatus, { once: true });
+    // 두 번째부터는 메뉴를 열 때 자세한 값만 새로 불러온다.
+    $('#adNav').addEventListener('click', () => { if (!state.naver.checked) { state.naver.checked = true; renderApiStatus(); } else loadNaverDetail(); });
     $('#adAbStart').addEventListener('change', () => saveAbStart($('#adAbStart').value));
     $('#adAbAuto').addEventListener('click', () => saveAbStart(''));
+    $('#adKeywordMore').addEventListener('click', () => { state.daangn.all = !state.daangn.all; renderDaangnDetail(); });
     ['#adFrom', '#adTo'].forEach((selector) => $(selector).addEventListener('input', () => { state.filters.from = $('#adFrom').value; state.filters.to = $('#adTo').value; renderAll(); }));
-    $('#adNav').addEventListener('click', () => { if (!isMock()) reload(); });
-    // 접혀 있을 때는 폭을 알 수 없으니 펼친 뒤에 최근 쪽으로 맞춘다.
-    $('#adTrendWrap').addEventListener('toggle', () => { document.querySelectorAll('#adTrend .ad-bars, #adTrend .table-wrap').forEach((node) => { node.scrollLeft = node.scrollWidth; }); });
+    $('#adNav').addEventListener('click', reload);
+    // 접혀 있을 때는 폭을 알 수 없으니 펼치면 그 폭에 맞춰 다시 그린다.
+    $('#adTrendWrap').addEventListener('toggle', () => { if ($('#adTrendWrap').open) renderTrend(buildContext()); });
+    // 화면 폭이 바뀌면 펼쳐 둔 그래프를 다시 그린다.
+    let resizeTimer = null;
+    window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if ($('#adTrendWrap').open) renderTrend(buildContext()); }, 200); });
     renderAll();
     reload();
   }

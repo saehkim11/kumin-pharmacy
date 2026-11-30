@@ -220,28 +220,6 @@ check('rowKey·classifyRows: 같은 키는 갱신, 없으면 신규', () => {
   assert.equal(res.updated.length, 1); assert.equal(res.created.length, 1);
 });
 
-check('buildMockData: 같은 날 같은 결과, 7개 지역·두 매체, 개인정보 열 없음', () => {
-  const m1 = Ad.buildMockData(TODAY); const m2 = Ad.buildMockData(TODAY);
-  assert.deepEqual(m1.ads.slice(0, 5), m2.ads.slice(0, 5));
-  assert.equal(new Set(m1.ads.map((r) => r.target_region)).size, 7);
-  assert.deepEqual([...new Set(m1.ads.map((r) => r.platform))].sort(), ['daangn', 'naver']);
-  assert.ok(m1.ads.every((r) => r.perf_date >= '2026-10-25' && r.perf_date <= TODAY));
-  assert.ok(m1.ads.every((r) => !('phone' in r) && !('customer_name' in r)));
-  // 네이버가 직접 전환 비율이 더 높고, 당근은 길찾기 비중이 높다
-  const sum = (p, k) => m1.ads.filter((r) => r.platform === p).reduce((a, r) => a + r[k], 0);
-  assert.ok(sum('naver', 'conversions') / sum('naver', 'clicks') > sum('daangn', 'conversions') / sum('daangn', 'clicks'));
-  assert.ok(sum('daangn', 'directions') / sum('daangn', 'clicks') > sum('naver', 'directions') / sum('naver', 'clicks'));
-  assert.ok(m1.sales.length > 0 && m1.experiments.length > 0);
-});
-
-check('buildMockData: 하남·강동 성과가 좋고 일부 캠페인은 전환이 없다', () => {
-  const m = Ad.buildMockData(TODAY);
-  const roas = (region) => { const rows = m.ads.filter((r) => r.target_region === region); const spend = rows.reduce((a, r) => a + r.spend, 0); const rev = m.sales.filter((s) => s.region === region && s.confidence === 'direct' && s.platform !== 'none').reduce((a, s) => a + s.amount, 0); return rev / spend; };
-  assert.ok(roas('하남시') > roas('양평군')); assert.ok(roas('강동구') > roas('광주시'));
-  assert.ok(m.ads.some((r) => r.conversions === 0 && r.spend > 0));
-});
-
-
 check('slotOfTime: 오전 09~12, 점심 12~14, 오후 14~17, 저녁 17~20:30, 그 밖은 null', () => {
   assert.equal(Ad.slotOfTime('09:00'), 'morning'); assert.equal(Ad.slotOfTime('11:59'), 'morning');
   assert.equal(Ad.slotOfTime('12:00'), 'lunch'); assert.equal(Ad.slotOfTime('14:00'), 'afternoon');
@@ -287,9 +265,9 @@ check('rankRegions: 기본은 클릭 많은 순(같으면 클릭률), 매출 순
   assert.deepEqual(Ad.rankRegions(list, 'revenue').active.map((r) => r.key), ['하남시', '강동구', '구리시', '남양주시']);
 });
 
-check('rankRegions: 클릭 10회 미만은 참고만, 클릭률 막대는 가장 높은 지역이 1', () => {
+check('rankRegions: 클릭률 막대는 가장 높은 지역이 1', () => {
   const out = Ad.rankRegions([{ key: 'a', impressions: 100, clicks: 10, spend: 900, ctr: 0.1 }, { key: 'b', impressions: 100, clicks: 5, spend: 450, ctr: 0.05 }, { key: 'c', impressions: 0, clicks: 0, spend: 100, ctr: null }]);
-  assert.deepEqual(out.active.map((r) => [r.key, r.lowSample, r.share]), [['a', false, 1], ['b', true, 0.5], ['c', true, 0]]);
+  assert.deepEqual(out.active.map((r) => [r.key, r.share]), [['a', 1], ['b', 0.5], ['c', 0]]);
   assert.deepEqual(out.idle, []);
 });
 
@@ -383,6 +361,42 @@ check('abCompare: a chosen start date wins; before any data it reports zeros', (
 
 check('abCompare: null when neither test ad has any record', () => {
   assert.equal(Ad.abCompare([row({})], AB, '', '2026-12-10'), null);
+});
+
+check('dailySeries: one point per day from the first record to yesterday, empty days are zero', () => {
+  const rows = [row({ perf_date: '2026-11-27', impressions: 10, clicks: 1, spend: 90 }), row({ perf_date: '2026-11-27', target_region: 'x', impressions: 5 }), row({ perf_date: '2026-11-29', impressions: 7 }), row({ perf_date: '2026-11-30', impressions: 99 })];
+  const out = Ad.dailySeries(rows, { from: '2026-11-01', to: '2026-11-30' }, '2026-11-30');
+  assert.deepEqual(out.map((d) => [d.date, d.impressions, d.clicks, d.spend]), [['2026-11-27', 15, 1, 90], ['2026-11-28', 0, 0, 0], ['2026-11-29', 7, 0, 0]]);
+  assert.deepEqual(Ad.dailySeries([], { from: '2026-11-01', to: '2026-11-30' }, '2026-11-30'), []);
+});
+
+const detailRow = (kind, label, perf_date, impressions, clicks = 0, spend = 0) => ({ kind, label, perf_date, impressions, clicks, spend });
+const DETAIL = [
+  detailRow('keyword', 'a', '2026-11-28', 10, 1, 90), detailRow('keyword', 'a', '2026-11-29', 5, 0, 0),
+  detailRow('keyword', 'b', '2026-11-29', 40), detailRow('keyword', 'c', '2026-11-29', 3, 2, 180),
+  detailRow('keyword', 'old', '2026-11-01', 99), detailRow('keyword', 'zero', '2026-11-29', 0),
+  detailRow('hour', '13', '2026-11-28', 4, 1, 90), detailRow('hour', '13', '2026-11-29', 6), detailRow('hour', '0', '2026-11-29', 2)
+];
+
+check('daangnDetailView: sums search words inside the range and sorts three ways', () => {
+  const range = { from: '2026-11-23', to: '2026-11-29' };
+  const view = Ad.daangnDetailView(DETAIL, range, 'impressions');
+  assert.deepEqual(view.keywords.map((k) => [k.label, k.impressions, k.clicks, k.spend]), [['b', 40, 0, 0], ['a', 15, 1, 90], ['c', 3, 2, 180]]);
+  assert.equal(view.keywords[1].ctr, 1 / 15);
+  assert.deepEqual(Ad.daangnDetailView(DETAIL, range, 'clicks').keywords.map((k) => k.label), ['c', 'a', 'b']);
+  assert.deepEqual(Ad.daangnDetailView(DETAIL, range, 'noclick').keywords.map((k) => k.label), ['b']);
+});
+
+check('daangnDetailView: always 24 hours, empty ones are zero', () => {
+  const view = Ad.daangnDetailView(DETAIL, { from: '2026-11-23', to: '2026-11-29' }, 'impressions');
+  assert.equal(view.hours.length, 24);
+  assert.deepEqual([view.hours[0], view.hours[13], view.hours[5]].map((h) => [h.hour, h.impressions, h.clicks]), [[0, 2, 0], [13, 10, 1], [5, 0, 0]]);
+  assert.equal(view.through, '2026-11-29');
+});
+
+check('daangnDetailView: nothing in the range', () => {
+  const view = Ad.daangnDetailView(DETAIL, { from: '2026-12-01', to: '2026-12-07' }, 'impressions');
+  assert.deepEqual([view.keywords, view.hours, view.through], [[], [], null]);
 });
 
 console.log(`ad-core: ${count}개 통과`);

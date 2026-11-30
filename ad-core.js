@@ -1,4 +1,4 @@
-// 광고 효율 화면용 순수 함수 모음: 기간·비교, 광고 지표 계산, 직접/증분 매출, 지역 실험 계산, 관찰 문장, CSV 읽기, 샘플 데이터.
+// 광고 효율 화면용 순수 함수 모음: 기간·비교, 광고 지표 계산, 직접/증분 매출, 지역 실험 계산, 관찰 문장, CSV 읽기.
 // 화면(app.js)과 Node 시험(tests/ad-core.test.cjs)이 함께 쓴다. 고객 이름·전화번호는 다루지 않는다.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -13,7 +13,6 @@
   const MIN_SALES_PER_WINDOW = 5; // 지역 실험: 지역·구간마다 이만큼의 매출 기록이 있어야 계산한다
   const MIN_SAMPLE = 5; // 직접 전환이 이보다 적으면 "표본이 적다"고 안내한다
   const NO_CONVERSION_SPEND = 20000; // 전환 없이 이만큼 쓰면 알려 준다
-  const MIN_CLICKS = 10; // 클릭이 이보다 적은 지역의 순위는 참고만
 
   const platformLabel = (value) => PLATFORM_LABELS[value] || value || '';
   const slotLabel = (value) => SLOT_LABELS[value] || value || '';
@@ -107,7 +106,7 @@
     const list = groups.filter((g) => !isIdle(g)).sort(REGION_SORTS[sortKey] || REGION_SORTS.clicks);
     const top = Math.max(...list.map((g) => g.ctr || 0), 0);
     return {
-      active: list.map((g) => ({ ...g, lowSample: g.clicks < MIN_CLICKS, share: top ? (g.ctr || 0) / top : 0 })),
+      active: list.map((g) => ({ ...g, share: top ? (g.ctr || 0) / top : 0 })),
       idle: groups.filter(isIdle).map((g) => g.key)
     };
   }
@@ -137,6 +136,20 @@
     if (!rows.length) return null;
     const lastData = rows.reduce((last, row) => (row.perf_date > last ? row.perf_date : last), '');
     return [rangeTo, addDays(todayIso, -1), lastData].sort()[0];
+  }
+
+  // 날짜별 선그래프: 기간 안의 첫 기록부터 마지막 날(chartEnd)까지 하루씩. 기록 없는 날은 0.
+  function dailySeries(rows, range, todayIso) {
+    const inRange = rows.filter((row) => row.perf_date >= range.from && row.perf_date <= range.to);
+    const end = chartEnd(inRange, range.to, todayIso);
+    if (!end) return [];
+    const first = inRange.reduce((min, row) => (row.perf_date < min ? row.perf_date : min), end);
+    const days = [];
+    for (let date = first; date <= end; date = addDays(date, 1)) {
+      const total = summarize(inRange.filter((row) => row.perf_date === date));
+      days.push({ date, impressions: total.impressions, clicks: total.clicks, spend: total.spend });
+    }
+    return days;
   }
 
   // 지역 × 기간 표: 기간 묶음(periodBuckets)마다 지역별 노출·클릭·클릭률. 노출 많은 지역부터, 기록 없는 지역은 뺀다.
@@ -181,6 +194,59 @@
       autoStart, start, through: end, days, weeks,
       ads: test.ads.map((ad, index) => ({ ...ad, ...pick(totals(days ? own[index] : [], start, end)) }))
     };
+  }
+
+  // ---------- 네이버 자세히 보기 ----------
+  const WEEKDAY_ORDER = ['월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일'];
+  const hourWords = (hour) => `${hour < 6 ? '새벽' : hour < 12 ? '오전' : hour === 12 ? '낮' : hour < 18 ? '오후' : hour < 21 ? '저녁' : '밤'} ${hour % 12 || 12}시`;
+  // 서버가 준 합계를 화면 모양으로: 시간은 순서대로(사이의 빈 시간은 0), 기기·지역은 많은 순과 비중, 요일은 월~일.
+  function naverDetailView(detail) {
+    const byHour = new Map(detail.hours.map((h) => [parseInt(h.name, 10), h]).filter(([hour]) => Number.isInteger(hour)));
+    const keys = [...byHour.keys()];
+    const hours = [];
+    for (let hour = Math.min(...keys); keys.length && hour <= Math.max(...keys); hour += 1) {
+      const found = byHour.get(hour);
+      hours.push({ hour, label: `${hour}시`, impressions: found?.impressions || 0, clicks: found?.clicks || 0 });
+    }
+    const shares = (list) => {
+      const total = list.reduce((sum, item) => sum + item.impressions, 0);
+      return list.map((item) => ({ ...item, share: total ? item.impressions / total : 0 }));
+    };
+    const byViews = (list) => shares(list).sort((a, b) => b.impressions - a.impressions);
+    const peak = hours.reduce((best, item) => (item.impressions > (best?.impressions || 0) ? item : best), null);
+    return {
+      totals: detail.totals, ranks: detail.ranks, hours,
+      devices: byViews(detail.devices), regions: byViews(detail.regions),
+      // 요일 그래프는 월~일 일곱 칸을 모두 보여 준다(값이 하나도 없으면 빈 목록).
+      weekdays: detail.weekdays.length ? WEEKDAY_ORDER.map((name) => { const found = detail.weekdays.find((d) => d.name === name); return { name, label: name.slice(0, 1), impressions: found?.impressions || 0, clicks: found?.clicks || 0 }; }) : [],
+      summary: peak ? `${hourWords(peak.hour)}대에 가장 많이 보였어요.` : ''
+    };
+  }
+
+  // ---------- 당근 자세히 보기(검색어·시간대) ----------
+  const DETAIL_SORTS = {
+    impressions: (a, b) => b.impressions - a.impressions || b.clicks - a.clicks,
+    clicks: (a, b) => b.clicks - a.clicks || b.impressions - a.impressions
+  };
+  // rows: daangn_ad_detail 줄. sort는 impressions·clicks·noclick(보였는데 클릭이 없는 검색어).
+  function daangnDetailView(rows, range, sort) {
+    const used = rows.filter((row) => row.perf_date >= range.from && row.perf_date <= range.to && (Number(row.impressions) || Number(row.clicks)));
+    const sums = (kind) => {
+      const map = new Map();
+      used.filter((row) => row.kind === kind).forEach((row) => {
+        const item = map.get(row.label) || { label: row.label, impressions: 0, clicks: 0, spend: 0 };
+        ['impressions', 'clicks', 'spend'].forEach((key) => { item[key] += Number(row[key]) || 0; });
+        map.set(row.label, item);
+      });
+      return map;
+    };
+    const keywords = [...sums('keyword').values()]
+      .filter((item) => sort !== 'noclick' || !item.clicks)
+      .sort(DETAIL_SORTS[sort] || DETAIL_SORTS.impressions)
+      .map((item) => ({ ...item, ctr: ratio(item.clicks, item.impressions) }));
+    const byHour = sums('hour');
+    const hours = byHour.size ? Array.from({ length: 24 }, (_, hour) => { const found = byHour.get(String(hour)); return { hour, impressions: found?.impressions || 0, clicks: found?.clicks || 0 }; }) : [];
+    return { keywords, hours, through: used.reduce((last, row) => (!last || row.perf_date > last ? row.perf_date : last), null) };
   }
 
   // ---------- 지역 실험: (집행 지역 전후 변화) - (비교 지역 전후 변화) ----------
@@ -421,63 +487,9 @@
     return { created, updated };
   }
 
-  // ---------- 샘플 데이터(화면 시험용. DB에는 넣지 않는다) ----------
-  function mulberry32(seed) {
-    let a = seed >>> 0;
-    return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  }
-  const MOCK_QUALITY = { 강동구: 1.2, 하남시: 1.15, 구리시: 0.8, 성남시: 0.6, 광주시: 0.5, 남양주시: 0.7, 양평군: 0.3 };
-  const MOCK_KEYWORDS = ['동물병원', '강아지 접종', '고양이 중성화', '반려견 건강검진'];
-  const MOCK_CREATIVES = ['동네 병원 소개', '접종 안내', '진료 시간 안내'];
-  const MOCK_SLOTS = ['morning', 'lunch', 'afternoon', 'evening'];
-
-  function buildMockData(todayIso) {
-    const random = mulberry32(Number(todayIso.replace(/-/g, '')));
-    const between = (low, high) => low + random() * (high - low);
-    const ads = []; const sales = [];
-    const experimentStart = addDays(todayIso, -13);
-    const mockTime = () => `${String(9 + Math.floor(random() * 11)).padStart(2, '0')}:${String(Math.floor(random() * 6) * 10).padStart(2, '0')}`; // 09:00~19:50
-    for (let offset = 29; offset >= 0; offset -= 1) {
-      const date = addDays(todayIso, -offset);
-      REGIONS.forEach((region) => {
-        const quality = MOCK_QUALITY[region];
-        // 광고 없이 들어오는 기본 매출(지역별 비교에 쓰는 기록). 하남시는 실험 시작 뒤 조금 늘어난다.
-        const base = 2 + Math.floor(random() * 3) + (region === '하남시' && date >= experimentStart ? 2 : 0);
-        for (let i = 0; i < base; i += 1) sales.push({ sale_date: date, sale_time: mockTime(), amount: Math.round(between(20000, 50000) / 100) * 100, platform: 'none', region, confidence: 'direct', ad_code: '' });
-        AD_PLATFORMS.forEach((platform) => {
-          const isNaver = platform === 'naver';
-          if (isNaver && region === '양평군' && offset % 6 !== 0) return; // 양평 네이버는 가끔만 집행 → 표본이 적다
-          const impressions = Math.round(between(isNaver ? 500 : 1800, isNaver ? 1100 : 3200) * (0.7 + quality * 0.3));
-          const clicks = Math.round(impressions * between(isNaver ? 0.035 : 0.012, isNaver ? 0.05 : 0.02));
-          const spend = Math.round((clicks * between(isNaver ? 380 : 140, isNaver ? 650 : 260)) / 10) * 10;
-          const noConversion = platform === 'daangn' && region === '광주시'; // 일부 캠페인은 효율이 낮다
-          const conversions = noConversion ? 0 : Math.round(clicks * (isNaver ? 0.075 : 0.015) * quality * between(0.7, 1.3));
-          ads.push({
-            perf_date: date, platform, campaign_name: isNaver ? '검색-접종·진료' : '동네광고-병원 소개', ad_group_name: '기본',
-            creative_or_keyword: isNaver ? MOCK_KEYWORDS[(offset + REGIONS.indexOf(region)) % MOCK_KEYWORDS.length] : MOCK_CREATIVES[(offset + REGIONS.indexOf(region)) % MOCK_CREATIVES.length],
-            target_region: region, time_slot: MOCK_SLOTS[Math.floor(random() * MOCK_SLOTS.length)],
-            impressions, clicks, spend,
-            inquiries: Math.round(clicks * (isNaver ? 0.04 : 0.025) * quality), calls: Math.round(clicks * (isNaver ? 0.05 : 0.02) * quality),
-            directions: Math.round(clicks * (isNaver ? 0.08 : 0.13) * quality), coupon_uses: Math.round(clicks * 0.01 * quality),
-            conversions, source_type: 'manual', memo: null, synced_at: null
-          });
-          for (let i = 0; i < conversions; i += 1) {
-            const direct = random() < 0.75;
-            sales.push({ sale_date: date, sale_time: mockTime(), amount: Math.round(between(25000, 70000) / 100) * 100, platform, region, confidence: direct ? 'direct' : 'estimated', ad_code: direct ? (isNaver ? '검색-접종·진료' : '동네광고-병원 소개') : '' });
-          }
-        });
-      });
-    }
-    const experiments = [
-      { id: -1, name: '하남시 네이버 검색 2주 시험', start_date: experimentStart, end_date: todayIso, test_region: '하남시', control_region: '구리시', platform: 'naver', campaign_name: '검색-접종·진료', daily_budget: 10000, metric: 'sales', status: 'running', result_memo: '' },
-      { id: -2, name: '성남시 당근 홍보 시험', start_date: addDays(todayIso, 7), end_date: addDays(todayIso, 20), test_region: '성남시', control_region: null, platform: 'daangn', campaign_name: '동네광고-병원 소개', daily_budget: 5000, metric: 'visits', status: 'planned', result_memo: '' }
-    ];
-    return { ads, sales, experiments };
-  }
-
   return {
-    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, MIN_CLICKS, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare,
+    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, naverDetailView, dailySeries, daangnDetailView,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare,
-    directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows, buildMockData
+    directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows
   };
 });
