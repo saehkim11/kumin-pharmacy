@@ -225,7 +225,7 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
       assert.deepEqual([a.source_type, a.spend], ['api', 20000]);
       assert.deepEqual([b.source_type, b.spend], ['manual', 777]); // 직접 입력 줄은 바뀌지 않음
       const range = syncBodies.find((x) => x.from);
-      assert.ok(range && range.to === yesterday && range.from < range.to, JSON.stringify(range));
+      assert.ok(range && range.to === await syncPage.evaluate(() => getLocalDate()) && range.from <= range.to, JSON.stringify(range));
     });
     await step('네이버 가져오기: 한 번 더 누르면 API 줄만 새로 고침하고 중복이 생기지 않는다', async () => {
       await syncPage.click('#adNaverSync');

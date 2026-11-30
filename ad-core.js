@@ -197,6 +197,8 @@
   }
 
   // ---------- 네이버 자세히 보기 ----------
+  // 네이버 조회 기간: 오늘까지 최근 days일. 막 시작한 광고도 바로 보이게 오늘을 넣는다(오늘 값은 다시 가져오면 새로 고쳐진다).
+  const naverRange = (days, todayIso) => ({ from: addDays(todayIso, -(days - 1)), to: todayIso });
   const WEEKDAY_ORDER = ['월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일'];
   const hourWords = (hour) => `${hour < 6 ? '새벽' : hour < 12 ? '오전' : hour === 12 ? '낮' : hour < 18 ? '오후' : hour < 21 ? '저녁' : '밤'} ${hour % 12 || 12}시`;
   // 서버가 준 합계를 화면 모양으로: 시간은 순서대로(사이의 빈 시간은 0), 기기·지역은 많은 순과 비중, 요일은 월~일.
@@ -488,7 +490,7 @@
   }
 
   return {
-    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, naverDetailView, dailySeries, daangnDetailView,
+    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, naverDetailView, naverRange, dailySeries, daangnDetailView,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare,
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows
   };
