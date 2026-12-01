@@ -17,7 +17,7 @@
     target: 300,
     ads: [
       { id: '1765506157525343000', label: 'A', title: '강동구 굽은다리역 반려동물 약국' },
-      { id: '1796038311098262000', label: 'B', title: '동물약국, 건강 부담 덜어드려요' }
+      { id: '1796124748222141000', label: 'B', title: '동물약국, 건강 부담 덜어드려요' }
     ]
   };
   const AB_START_KEY = `ad-ab-start-${AB_TEST.ads[1].id}`;
