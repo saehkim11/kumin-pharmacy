@@ -7,7 +7,7 @@
 
   const state = {
     loaded: false, loading: false, loadError: false,
-    real: { ads: [], sales: [], experiments: [], daangn: [] },
+    real: { ads: [], sales: [], experiments: [], daangn: [], changes: [] },
     filters: { period: '30d', from: '', to: '', platform: '' },
     regionSort: 'clicks', regionTrend: 'impressions', abStart: '', daangn: { period: '30d', sort: 'impressions', all: false }, naver: { connected: false, period: '7d', loading: false, result: null, request: 0 }, started: false
   };
@@ -56,12 +56,14 @@
   async function loadReal() {
     state.loading = true; state.loadError = false;
     try {
-      const [ads, attributions, experiments, daangn] = await Promise.all([
+      const [ads, attributions, experiments, daangn, changes] = await Promise.all([
         apiAll('ad_performance?select=*&order=perf_date.asc,id.asc'),
         apiAll('sale_ad_attribution?select=sale_id,source_platform,region,confidence,ad_code,sales(sold_at,total_amount,status)&order=sale_id.asc'),
         apiAll('ad_experiments?select=*&order=start_date.desc,id.desc'),
         // 당근 검색어·시간대는 없어도 나머지 화면은 보여야 한다.
-        apiAll('daangn_ad_detail?select=perf_date,kind,label,impressions,clicks,spend&order=perf_date.asc,id.asc').catch(() => [])
+        apiAll('daangn_ad_detail?select=perf_date,kind,label,impressions,clicks,spend&order=perf_date.asc,id.asc').catch(() => []),
+        // 분석 기록을 못 읽으면 그 칸에서만 알려 준다(null).
+        apiAll('ad_change_log?select=id,change_date,kind,memo&order=change_date.asc,id.asc').catch(() => null)
       ]);
       const sales = attributions
         .filter((row) => row.sales && row.sales.status !== 'cancelled')
@@ -69,7 +71,7 @@
           sale_date: MessagingCore.toKstDate(row.sales.sold_at), sale_time: MessagingCore.toKstTime(row.sales.sold_at), amount: Number(row.sales.total_amount) || 0,
           platform: row.source_platform, region: row.region || '', confidence: row.confidence, ad_code: row.ad_code || ''
         }));
-      state.real = { ads, sales, experiments, daangn };
+      state.real = { ads, sales, experiments, daangn, changes };
       state.loaded = true;
     } catch { state.loadError = true; }
     state.loading = false;
@@ -169,6 +171,7 @@
     const result = state.filters.platform === 'naver' ? null : Ad.abCompare(data().ads, AB_TEST, state.abStart, getLocalDate());
     section.hidden = !result;
     if (!result) return;
+    renderLog();
     $('#adAbPeriod').textContent = !result.start
       ? '새 광고(B안)가 처음 노출된 다음 날부터 세요. 아직 노출 기록이 없어요.'
       : result.days ? `${fmtDate(result.start)} ~ ${fmtDate(result.through)} · ${result.days}일째` : `${fmtDate(result.start)}부터 세요. 아직 저장된 기록이 없어요.`;
@@ -178,6 +181,96 @@
     $('#adAbWeeksWrap').hidden = !result.weeks.length;
     renderTable($('#adAbWeeks'), ['기간', ...result.ads.flatMap((ad) => [`${ad.label} 노출`, `${ad.label} 클릭`])],
       result.weeks.map((week) => ({ cells: [`${fmtDate(week.from)}~${fmtDate(week.to)}`, ...week.ads.flatMap((ad) => [fmtInt(ad.impressions), fmtInt(ad.clicks)])] })), '');
+  }
+
+  // ---------- 분석 기록(문구 비교 중에 바꾼 것) ----------
+  const CHANGE_KINDS = [['bid', '입찰가'], ['photo', '사진'], ['title', '제목'], ['budget', '예산'], ['region', '지역'], ['other', '기타']];
+  const kindLabel = (kind) => CHANGE_KINDS.find(([value]) => value === kind)?.[1] || kind;
+  const changeText = (item) => `${kindLabel(item.kind)}${item.memo ? `: ${item.memo}` : ''}`;
+  function periodCard(period) {
+    const card = el('article', 'ad-log-period');
+    const title = period.days ? `${fmtDate(period.from)} ~ ${fmtDate(period.to)} · ${period.days}일` : `${fmtDate(period.from)}부터 · 아직 저장된 기록이 없어요`;
+    card.append(el('p', 'ad-log-title', title));
+    if (period.changes.length) {
+      const list = el('ul', 'ad-log-changes');
+      list.append(...period.changes.map((item) => el('li', '', `${period.initial ? '시작할 때' : `${fmtDate(item.change_date)} 변경`} · ${changeText(item)}`)));
+      card.append(list);
+    }
+    if (period.days) {
+      period.ads.forEach((ad) => {
+        const row = el('div', 'ad-log-ad');
+        const numbers = el('dl', 'ad-log-numbers');
+        [['하루 노출', ad.perDay === null ? '—' : `${Math.round(ad.perDay * 10) / 10}회`], ['노출', `${fmtInt(ad.impressions)}회`], ['클릭', `${fmtInt(ad.clicks)}회`], ['클릭률', fmtPct(ad.ctr)], ['클릭당 비용', fmtWon(ad.cpc)], ['광고비', fmtWon(ad.spend)]].forEach(([name, value]) => {
+          const box = el('div'); box.append(el('dt', '', name), el('dd', '', value)); numbers.append(box);
+        });
+        row.append(el('span', 'ad-ab-label', `${ad.label}안`), numbers);
+        card.append(row);
+      });
+    }
+    return card;
+  }
+  // 지우기는 한 번 더 확인한다. 고치기는 없고 지운 뒤 다시 넣는다.
+  function changeRow(item) {
+    const row = el('div', 'ad-log-row'); row.dataset.id = String(item.id);
+    const text = el('p', '', `${fmtDate(item.change_date)} · ${changeText(item)}`);
+    const del = el('button', 'msg-choice ad-danger', '지우기'); del.type = 'button';
+    const confirmBox = el('div', 'ad-confirm'); confirmBox.hidden = true;
+    const yes = el('button', 'msg-choice ad-danger', '지울게요'); yes.type = 'button';
+    const no = el('button', 'msg-choice', '그대로 둘게요'); no.type = 'button';
+    del.addEventListener('click', () => { confirmBox.hidden = false; });
+    no.addEventListener('click', () => { confirmBox.hidden = true; });
+    yes.addEventListener('click', async () => {
+      yes.disabled = true;
+      try {
+        const response = await api(`ad_change_log?id=eq.${item.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+        if (!response.ok) throw new Error('delete');
+        await reload();
+      } catch { yes.disabled = false; text.textContent = '지우지 못했어요. 다시 눌러 주세요.'; }
+    });
+    const actions = el('div', 'msg-choices'); actions.append(yes, no);
+    confirmBox.append(el('p', '', '이 기록을 지울까요? 광고 성과는 지워지지 않아요.'), actions);
+    row.append(text, del, confirmBox);
+    return row;
+  }
+  function renderLog() {
+    const changes = data().changes;
+    const status = $('#adLogStatus');
+    $('#adLogOpen').disabled = !changes;
+    $('#adLogListWrap').hidden = !changes;
+    if (!changes) {
+      status.hidden = false; status.textContent = '기록을 불러오지 못했어요. 광고 효율 메뉴를 다시 눌러 주세요.';
+      $('#adLogForm').hidden = true; $('#adLogPeriods').replaceChildren(); return;
+    }
+    const periods = Ad.abPeriods(data().ads, AB_TEST, changes, state.abStart, getLocalDate());
+    status.hidden = periods.length > 0;
+    status.textContent = '비교할 날이 저장되면 구간별 결과가 보여요. 기록은 지금도 넣을 수 있어요.';
+    $('#adLogPeriods').replaceChildren(...periods.map(periodCard));
+    $('#adLogList').replaceChildren(...(changes.length ? [...changes].reverse().map(changeRow) : [el('p', 'empty-message', '아직 기록이 없어요.')]));
+  }
+  function initLogForm() {
+    const form = { kind: '' };
+    const drawKinds = () => makeChips($('#adLogKind'), CHANGE_KINDS.map(([value, label]) => ({ value, label })), (v) => form.kind === v, (v) => { form.kind = v; });
+    const toggle = (open) => {
+      $('#adLogForm').hidden = !open; $('#adLogOpen').setAttribute('aria-expanded', String(open));
+      $('#adLogOpen').textContent = open ? '닫기' : '＋ 변경 기록 추가';
+      if (open) { form.kind = ''; $('#adLogForm').reset(); $('#adLogDate').value = getLocalDate(); $('#adLogWarn').hidden = true; drawKinds(); }
+    };
+    $('#adLogOpen').addEventListener('click', () => toggle($('#adLogForm').hidden));
+    $('#adLogForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const warn = $('#adLogWarn'); warn.hidden = true;
+      const fail = (text) => { warn.textContent = text; warn.hidden = false; };
+      const date = $('#adLogDate').value;
+      if (!form.kind) return fail('무엇을 바꿨는지 골라 주세요.');
+      if (!date) return fail('바꾼 날짜를 골라 주세요.');
+      const button = $('#adLogSave'); button.disabled = true;
+      try {
+        const response = await api('ad_change_log', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ change_date: date, kind: form.kind, memo: $('#adLogMemo').value.trim() }) });
+        if (!response.ok) return fail('저장하지 못했어요. 다시 눌러 주세요.');
+        toggle(false);
+        await reload();
+      } catch { fail('연결이 끊겼어요. 다시 눌러 주세요.'); } finally { button.disabled = false; }
+    });
   }
 
   // ---------- 네이버 자세히 보기(저장하지 않고 바로 조회) ----------
@@ -716,7 +809,7 @@
     if (state.started || currentProfile?.role !== 'admin' || !$('#adEfficiency')) return;
     state.started = true;
     state.abStart = savedAbStart();
-    renderFilters(); initExperimentForm();
+    renderFilters(); initExperimentForm(); initLogForm();
     // 네이버 연결 확인은 광고 효율 메뉴를 처음 열 때만 한다(다른 화면에서 서버 함수를 부르지 않는다).
     // 두 번째부터는 메뉴를 열 때 자세한 값만 새로 불러온다.
     $('#adNav').addEventListener('click', () => { if (!state.naver.checked) { state.naver.checked = true; renderApiStatus(); } else loadNaverDetail(); });

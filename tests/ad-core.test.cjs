@@ -405,4 +405,36 @@ check('naverRange: the last N days including today', () => {
   assert.deepEqual(Ad.naverRange(30, '2026-11-30'), { from: '2026-11-01', to: '2026-11-30' });
 });
 
+const change = (id, change_date, kind, memo = '') => ({ id, change_date, kind, memo });
+const LOG_ROWS = [
+  abRow('222', '2026-12-01', { impressions: 3 }),
+  ...['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08'].map((date) => abRow('111', date, { impressions: 10, clicks: 1, spend: 90 })),
+  abRow('222', '2026-12-06', { impressions: 8 })
+];
+
+check('abPeriods: a change day is left out and splits the periods', () => {
+  const changes = [change(1, '2026-12-01', 'other', 'start'), change(2, '2026-12-05', 'bid', '90 to 150'), change(3, '2026-12-05', 'photo')];
+  const out = Ad.abPeriods(LOG_ROWS, AB, changes, '', '2026-12-09');
+  assert.deepEqual(out.map((p) => [p.from, p.to, p.days, p.initial, p.changes.map((c) => c.id)]), [
+    ['2026-12-02', '2026-12-04', 3, true, [1]],
+    ['2026-12-06', '2026-12-08', 3, false, [2, 3]]
+  ]);
+  assert.deepEqual(out[0].ads.map((a) => [a.label, a.impressions, a.perDay, a.clicks, a.ctr, a.cpc, a.spend]), [['A', 30, 10, 3, 0.1, 90, 270], ['B', 0, 0, 0, null, null, 0]]);
+  assert.deepEqual(out[1].ads.map((a) => [a.impressions, a.perDay]), [[30, 10], [8, 8 / 3]]);
+});
+
+check('abPeriods: back-to-back changes share one next period; a just-made change shows a waiting period', () => {
+  const together = Ad.abPeriods(LOG_ROWS, AB, [change(1, '2026-12-04', 'bid'), change(2, '2026-12-05', 'photo')], '', '2026-12-09');
+  assert.deepEqual(together.map((p) => [p.from, p.to, p.changes.map((c) => c.id)]), [['2026-12-02', '2026-12-03', []], ['2026-12-06', '2026-12-08', [1, 2]]]);
+  const waiting = Ad.abPeriods(LOG_ROWS, AB, [change(4, '2026-12-09', 'budget')], '', '2026-12-09');
+  assert.deepEqual(waiting.map((p) => [p.from, p.to, p.days, p.changes.map((c) => c.id)]), [['2026-12-02', '2026-12-08', 7, []], ['2026-12-10', null, 0, [4]]]);
+  assert.deepEqual(waiting[1].ads.map((a) => [a.impressions, a.perDay]), [[0, null], [0, null]]);
+});
+
+check('abPeriods: empty until the comparison has a saved day', () => {
+  assert.deepEqual(Ad.abPeriods([abRow('111', '2026-11-29', { impressions: 5 })], AB, [change(1, '2026-12-01', 'other')], '', '2026-12-02'), []);
+  assert.deepEqual(Ad.abPeriods([abRow('222', '2026-12-01', { impressions: 3 })], AB, [], '', '2026-12-02'), []);
+  assert.deepEqual(Ad.abPeriods([], AB, [], '', '2026-12-02'), []);
+});
+
 console.log(`ad-core: ${count}개 통과`);

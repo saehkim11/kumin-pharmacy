@@ -619,6 +619,17 @@ html[data-theme="dark"] .msg-group-title{color:var(--ink)}html[data-theme="dark"
 #adAbSection[hidden],#adAbWeeksWrap[hidden],#adAbAuto[hidden]{display:none}
 #adAbWeeks{min-width:520px}
 @media (max-width:600px){.ad-ab{grid-template-columns:minmax(0,1fr)}}
+.ad-log{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.ad-log-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}.ad-log-head h4{margin:0;font-size:17px}
+.ad-log-form[hidden]{display:none}
+.ad-log-period{display:grid;gap:10px;margin:12px 0;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--white)}
+.ad-log-title{margin:0;font-size:16px;font-weight:800}
+.ad-log-changes{margin:0;padding-left:20px;font-size:15px;line-height:1.6;overflow-wrap:anywhere}
+.ad-log-ad{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:12px;padding-top:10px;border-top:1px dashed var(--line)}
+.ad-log-numbers{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:0}
+.ad-log-numbers dt{color:var(--muted);font-size:13px;font-weight:700}.ad-log-numbers dd{margin:0;font-size:19px;font-weight:800;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ad-log-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:10px 0;border-bottom:1px solid var(--line)}.ad-log-row>p{flex:1 1 200px;margin:0;font-size:15px;line-height:1.5;overflow-wrap:anywhere}.ad-log-row .ad-confirm{flex:1 1 100%}
+@media (max-width:700px){.ad-log-numbers{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .ad-region-trend{margin-top:22px;border-top:1px solid var(--line);padding-top:6px}.ad-region-trend h4{margin:10px 0 4px;font-size:17px}.ad-region-trend .msg-choices{margin-bottom:10px}
 .ad-table.ad-heat{min-width:520px}.ad-heat th span{display:inline-block}.ad-table.ad-heat th,.ad-table.ad-heat td{text-align:center}.ad-table.ad-heat th:first-child,.ad-table.ad-heat td:first-child{text-align:left}
 .ad-table.ad-heat td[style*="--heat"]{background:rgba(47,111,237,calc(.1 + var(--heat) * .55))}.ad-table.ad-heat.is-click td[style*="--heat"]{background:rgba(15,157,122,calc(.1 + var(--heat) * .55))}

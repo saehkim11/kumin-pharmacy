@@ -196,6 +196,38 @@
     };
   }
 
+  // 변경 기록으로 비교 기간을 나눈다. 바꾼 날은 전후가 섞이므로 어느 구간에도 넣지 않는다.
+  // 비교 시작일까지의 변경은 첫 구간의 "시작할 때 상태"이고, 방금 바꿔 저장된 날이 없는 구간은 days 0으로 남긴다.
+  function abPeriods(rows, test, changes, chosenStart, todayIso) {
+    const compared = abCompare(rows, test, chosenStart, todayIso);
+    if (!compared || !compared.days) return [];
+    const { start, through } = compared;
+    const sorted = [...changes].sort((a, b) => (a.change_date < b.change_date ? -1 : a.change_date > b.change_date ? 1 : a.id - b.id));
+    const own = test.ads.map((ad) => rows.filter((row) => row.platform === 'daangn' && row.creative_or_keyword === ad.id));
+    const periods = [];
+    let from = start;
+    let pending = sorted.filter((item) => item.change_date <= start);
+    const close = (to) => {
+      const days = to && to >= from ? daysBetween(from, to) + 1 : 0;
+      periods.push({
+        from, to: days ? to : null, days, initial: from === start, changes: pending,
+        ads: test.ads.map((ad, index) => {
+          const total = summarize(days ? own[index].filter((row) => row.perf_date >= from && row.perf_date <= to) : []);
+          return { ...ad, impressions: total.impressions, perDay: ratio(total.impressions, days), clicks: total.clicks, ctr: total.ctr, cpc: total.cpc, spend: total.spend };
+        })
+      });
+      pending = [];
+    };
+    [...new Set(sorted.map((item) => item.change_date).filter((date) => date > start))].forEach((date) => {
+      const before = addDays(date, -1) < through ? addDays(date, -1) : through;
+      if (before >= from) close(before);
+      from = addDays(date, 1);
+      pending = [...pending, ...sorted.filter((item) => item.change_date === date)];
+    });
+    if (from <= through || pending.length) close(from <= through ? through : null);
+    return periods;
+  }
+
   // ---------- 네이버 자세히 보기 ----------
   // 네이버 조회 기간: 오늘까지 최근 days일. 막 시작한 광고도 바로 보이게 오늘을 넣는다(오늘 값은 다시 가져오면 새로 고쳐진다).
   const naverRange = (days, todayIso) => ({ from: addDays(todayIso, -(days - 1)), to: todayIso });
@@ -490,7 +522,7 @@
   }
 
   return {
-    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, naverDetailView, naverRange, dailySeries, daangnDetailView,
+    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare,
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows
   };
