@@ -7,7 +7,9 @@
   'use strict';
 
   const REGIONS = ['강동구', '하남시', '구리시', '성남시', '광주시', '남양주시', '양평군'];
-  const DB_REGIONS = [...REGIONS, '기타'];
+  // 당근 광고 설정에 들어 있는 서울 지역. 예전에는 "기타"로 묶었지만 지역명 그대로 저장한다(실험 지역 선택에는 넣지 않는다).
+  const EXTRA_REGIONS = ['송파구', '강남구', '성동구', '중랑구', '광진구', '서초구'];
+  const DB_REGIONS = [...REGIONS, ...EXTRA_REGIONS, '기타'];
   const PLATFORM_LABELS = { naver: '네이버 검색광고', daangn: '당근' };
   const SLOT_LABELS = { all: '전체', morning: '오전(09~12시)', lunch: '점심(12~14시)', afternoon: '오후(14~17시)', evening: '저녁(17~20:30)', weekend: '주말' };
   const MIN_SALES_PER_WINDOW = 5; // 지역 실험: 지역·구간마다 이만큼의 매출 기록이 있어야 계산한다
@@ -522,7 +524,7 @@
   }
 
   return {
-    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView,
+    REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare,
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows
   };

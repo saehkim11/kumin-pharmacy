@@ -437,4 +437,11 @@ check('abPeriods: empty until the comparison has a saved day', () => {
   assert.deepEqual(Ad.abPeriods([], AB, [], '', '2026-12-02'), []);
 });
 
+check('regions: Seoul districts are saveable names but stay out of the experiment region list', () => {
+  assert.deepEqual(Ad.EXTRA_REGIONS, ['송파구', '강남구', '성동구', '중랑구', '광진구', '서초구']);
+  assert.equal(Ad.REGIONS.length, 7);
+  assert.ok(Ad.EXTRA_REGIONS.every((name) => Ad.DB_REGIONS.includes(name) && !Ad.REGIONS.includes(name)));
+  assert.ok(Ad.DB_REGIONS.includes('기타'));
+});
+
 console.log(`ad-core: ${count}개 통과`);

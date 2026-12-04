@@ -533,7 +533,8 @@
     const f = state.filters;
     const base = adFilterFor(ctx.range);
     const names = [...Ad.REGIONS];
-    if (data().ads.some((r) => r.target_region === '기타')) names.push('기타');
+    // 서울 지역과 "기타"는 기록이 있을 때만 줄을 만든다(없는 지역이 "광고 기록이 없는 지역"에 길게 나열되지 않게).
+    for (const extra of [...Ad.EXTRA_REGIONS, '기타']) if (data().ads.some((r) => r.target_region === extra)) names.push(extra);
     return names.map((region) => {
       const s = Ad.summarize(Ad.filterRows(data().ads, { ...base, region }));
       const direct = Ad.directMetrics(salesIn(ctx.range, { region }), s.spend);
