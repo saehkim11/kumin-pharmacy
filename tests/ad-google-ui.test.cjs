@@ -5,7 +5,7 @@ const http = require('node:http');
 const { spawn } = require('node:child_process');
 
 const base = 'http://127.0.0.1:4203';
-const reply = { connected: true, detail: { currencyCode: 'USD', timeZone: 'Asia/Seoul', rows: [{ date: '2026-12-01', campaign: '검색 광고', status: 'ENABLED', impressions: 100, clicks: 5, costMicros: 12500000, conversions: 1.5 }] } };
+const reply = { connected: true, detail: { currencyCode: 'USD', timeZone: 'Asia/Seoul', rows: [{ date: '2026-12-01', campaign: '검색 광고', status: 'ENABLED', impressions: 100, clicks: 5, costMicros: 12500000, conversions: 1.5 }, { date: '2026-12-02', campaign: '검색 광고', status: 'ENABLED', impressions: 40, clicks: 0, costMicros: 0, conversions: 0 }], hours: [{ name: '9', impressions: 30, clicks: 2, costMicros: 5000000 }, { name: '21', impressions: 110, clicks: 3, costMicros: 7500000 }], weekdays: [{ name: 'MONDAY', impressions: 70, clicks: 3 }, { name: 'SUNDAY', impressions: 70, clicks: 2 }], devices: [{ name: 'MOBILE', impressions: 120, clicks: 5 }, { name: 'DESKTOP', impressions: 20, clicks: 0 }], keywords: [{ name: '동물약국', match: 'EXACT', impressions: 60, clicks: 4, costMicros: 9000000 }], searchTerms: [{ name: '강아지 약', impressions: 25, clicks: 1, costMicros: 2000000 }], failed: [] } };
 async function waitServer() {
   for (let i = 0; i < 50; i++) {
     if (await new Promise((resolve) => http.get(base, (r) => { r.resume(); resolve(true); }).on('error', () => resolve(false)))) return;
@@ -38,16 +38,32 @@ async function waitServer() {
       await page.evaluate((data) => { window.AdApi.fetchGoogleDetail = async () => data; }, reply);
       await page.locator('#adGoogleRetry').click();
       await page.getByText('12.5 USD', { exact: true }).first().waitFor();
-      assert.match(await page.locator('#adGoogleKpi').innerText(), /100회/);
-      assert.match(await page.locator('#adGoogleKpi').innerText(), /5\.0%/);
+      assert.match(await page.locator('#adGoogleKpi').innerText(), /140회/);
+      assert.match(await page.locator('#adGoogleKpi').innerText(), /클릭당 광고비/);
+      assert.match(await page.locator('#adGoogleBody').innerText(), /밤 9시대에 가장 많이 보였어요/);
+      assert.equal(await page.locator('#adGoogleDays').count(), 1);
+      assert.equal(await page.locator('#adGoogleHours').count(), 1);
+      assert.equal(await page.locator('#adGoogleWeek').count(), 1);
+      assert.match(await page.locator('#adGoogleBody').innerText(), /휴대폰[\s\S]*86%/);
+      assert.match(await page.locator('#adGoogleKeywords').innerText(), /동물약국[\s\S]*일치/);
+      assert.match(await page.locator('#adGoogleSearchTerms').innerText(), /강아지 약/);
+      assert.equal(await page.locator('#adGoogleCampaigns tbody tr').count(), 1);
+      assert.match(await page.locator('#adGoogleKpi').innerText(), /3\.6%/);
       assert.match(await page.locator('#adGoogleStatus').innerText(), /Asia\/Seoul/);
-      assert.equal(await page.locator('#adGoogleTable tbody tr').count(), 1);
+      assert.equal(await page.locator('#adGoogleTable tbody tr').count(), 2);
       assert.match(await page.locator('#adGoogleTable thead').innerText(), /현재 상태/);
       assert.match(await page.locator('#adGoogleTable tbody').innerText(), /사용 중/);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}px 가로 넘침`);
       await page.evaluate((data) => { window.AdApi.fetchGoogleDetail = async () => ({ ...data, detail: { ...data.detail, truncated: true } }); }, reply);
       await page.locator('#adFilterPeriod button[data-value="7d"]').click();
       await page.getByText(/일부 실적의 합계/).waitFor();
+      await page.evaluate((data) => { window.AdApi.fetchGoogleDetail = async () => ({ ...data, detail: { ...data.detail, hours: [], weekdays: [], devices: [], keywords: [], searchTerms: [], failed: ['hours', 'keywords'] } }); }, reply);
+      await page.locator('#adFilterPeriod button[data-value="30d"]').click();
+      await page.getByText('일부 값은 받지 못했어요: 시간대, 키워드').waitFor();
+      assert.equal(await page.locator('#adGoogleHours').count(), 0);
+      assert.equal(await page.locator('#adGoogleWeek').count(), 0);
+      assert.match(await page.locator('#adGoogleKeywords').innerText(), /아직 기록이 없어요/);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}px 가로 넘침(일부 없음)`);
       await page.evaluate(() => { window.AdApi.fetchGoogleDetail = async () => ({ connected: true, detail: { rows: [] } }); });
       await page.locator('#adGoogleRetry').click();
       await page.getByText('선택한 기간에 광고 실적이 없어요.').waitFor();

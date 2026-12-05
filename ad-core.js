@@ -259,6 +259,38 @@
     };
   }
 
+  // ---------- 구글 자세히 보기 ----------
+  // 서버가 준 구글 광고 값을 화면 모양으로: 합계, 일자·캠페인·시간대·요일·기기·키워드·검색어. 광고비는 계정 통화의 micros(100만분의 1) 단위 그대로 둔다.
+  const GOOGLE_WEEKDAYS = { MONDAY: '월요일', TUESDAY: '화요일', WEDNESDAY: '수요일', THURSDAY: '목요일', FRIDAY: '금요일', SATURDAY: '토요일', SUNDAY: '일요일' };
+  const GOOGLE_DEVICES = { MOBILE: '휴대폰', DESKTOP: '컴퓨터', TABLET: '태블릿', CONNECTED_TV: 'TV', OTHER: '기타', UNKNOWN: '알 수 없음' };
+  const GOOGLE_MATCH = { EXACT: '일치', PHRASE: '구문', BROAD: '확장' };
+  function googleDetailView(detail) {
+    const num = (v) => Number(v) || 0;
+    const rows = Array.isArray(detail?.rows) ? detail.rows : [];
+    const list = (name) => (Array.isArray(detail?.[name]) ? detail[name] : []);
+    const add = (target, item) => { ['impressions', 'clicks', 'costMicros', 'conversions'].forEach((key) => { target[key] += num(item[key]); }); return target; };
+    const blank = (extra) => ({ ...extra, impressions: 0, clicks: 0, costMicros: 0, conversions: 0 });
+    const withRates = (item) => ({ ...item, ctr: ratio(item.clicks, item.impressions), cpcMicros: item.clicks ? item.costMicros / item.clicks : null });
+    const group = (source, keyOf, make) => { const map = new Map(); source.forEach((item) => { const k = keyOf(item); map.set(k, add(map.get(k) || blank(make(item)), item)); }); return [...map.values()]; };
+    const totals = withRates(rows.reduce((sum, row) => add(sum, row), blank({})));
+    const days = group(rows, (r) => r.date, (r) => ({ date: r.date })).filter((d) => d.date).sort((a, b) => (a.date < b.date ? -1 : 1)).map(withRates);
+    const campaigns = group(rows, (r) => r.campaign, (r) => ({ name: r.campaign, status: r.status })).sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks).map(withRates);
+    const byHour = new Map(list('hours').map((h) => [Number(h.name), h]).filter(([hour]) => Number.isInteger(hour) && hour >= 0 && hour < 24));
+    const hourKeys = [...byHour.keys()];
+    const hours = [];
+    for (let hour = Math.min(...hourKeys); hourKeys.length && hour <= Math.max(...hourKeys); hour += 1) {
+      const found = byHour.get(hour);
+      hours.push({ hour, label: `${hour}시`, impressions: num(found?.impressions), clicks: num(found?.clicks), costMicros: num(found?.costMicros) });
+    }
+    const deviceTotal = list('devices').reduce((sum, d) => sum + num(d.impressions), 0);
+    const devices = list('devices').map((d) => ({ name: GOOGLE_DEVICES[d.name] || '기타', impressions: num(d.impressions), clicks: num(d.clicks), costMicros: num(d.costMicros), share: deviceTotal ? num(d.impressions) / deviceTotal : 0 })).sort((a, b) => b.impressions - a.impressions);
+    const weekdaySource = list('weekdays');
+    const weekdays = weekdaySource.length ? WEEKDAY_ORDER.map((name) => { const found = weekdaySource.find((d) => GOOGLE_WEEKDAYS[d.name] === name); return { name, label: name.slice(0, 1), impressions: num(found?.impressions), clicks: num(found?.clicks), costMicros: num(found?.costMicros) }; }) : [];
+    const terms = (name, label) => list(name).filter((k) => k.name).map((k) => withRates({ label: k.name, match: GOOGLE_MATCH[k.match] || '', impressions: num(k.impressions), clicks: num(k.clicks), costMicros: num(k.costMicros), conversions: num(k.conversions) })).sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks);
+    const peak = hours.reduce((best, item) => (item.impressions > (best?.impressions || 0) ? item : best), null);
+    return { totals, days, campaigns, hours, devices, weekdays, keywords: terms('keywords'), searchTerms: terms('searchTerms'), failed: list('failed'), summary: peak ? `${hourWords(peak.hour)}대에 가장 많이 보였어요.` : '' };
+  }
+
   // ---------- 당근 자세히 보기(검색어·시간대) ----------
   const DETAIL_SORTS = {
     impressions: (a, b) => b.impressions - a.impressions || b.clicks - a.clicks,
@@ -524,7 +556,7 @@
   }
 
   return {
-    REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView,
+    REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView, googleDetailView,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare,
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows
   };

@@ -444,4 +444,43 @@ check('regions: Seoul districts are saveable names but stay out of the experimen
   assert.ok(Ad.DB_REGIONS.includes('기타'));
 });
 
+check('googleDetailView: totals, daily, hours filled, weekdays Mon-Sun, device shares, keywords sorted', () => {
+  const detail = {
+    rows: [
+      { date: '2026-12-02', campaign: 'a', status: 'ENABLED', impressions: 50, clicks: 0, costMicros: 0, conversions: 0 },
+      { date: '2026-12-01', campaign: 'a', status: 'ENABLED', impressions: 100, clicks: 5, costMicros: 12000000, conversions: 1.5 },
+      { date: '2026-12-01', campaign: 'b', status: 'PAUSED', impressions: 10, clicks: 1, costMicros: 1000000, conversions: 0 }
+    ],
+    hours: [{ name: '9', impressions: 10, clicks: 1 }, { name: '12', impressions: 30, clicks: 2 }],
+    weekdays: [{ name: 'TUESDAY', impressions: 4, clicks: 1 }, { name: 'MONDAY', impressions: 6, clicks: 0 }],
+    devices: [{ name: 'DESKTOP', impressions: 10 }, { name: 'MOBILE', impressions: 90 }],
+    keywords: [{ name: 'low', match: 'EXACT', impressions: 1, clicks: 0 }, { name: 'high', match: 'BROAD', impressions: 9, clicks: 1, costMicros: 2000000 }],
+    searchTerms: [], failed: ['devices']
+  };
+  const v = Ad.googleDetailView(detail);
+  assert.deepEqual([v.totals.impressions, v.totals.clicks, v.totals.costMicros, v.totals.conversions], [160, 6, 13000000, 1.5]);
+  assert.equal(v.totals.ctr, 6 / 160);
+  assert.equal(v.totals.cpcMicros, 13000000 / 6);
+  assert.deepEqual(v.days.map((d) => [d.date, d.impressions]), [['2026-12-01', 110], ['2026-12-02', 50]]);
+  assert.deepEqual(v.campaigns.map((c) => c.name), ['a', 'b']);
+  assert.deepEqual(v.hours.map((h) => h.hour), [9, 10, 11, 12]);
+  assert.equal(v.hours[1].impressions, 0);
+  assert.equal(v.summary, Ad.googleDetailView(detail).summary);
+  assert.match(v.summary, /12/);
+  assert.deepEqual(v.weekdays.map((d) => d.label), ['월', '화', '수', '목', '금', '토', '일']);
+  assert.deepEqual([v.weekdays[0].impressions, v.weekdays[1].impressions, v.weekdays[2].impressions], [6, 4, 0]);
+  assert.deepEqual(v.devices.map((d) => [d.name, d.share]), [['휴대폰', 0.9], ['컴퓨터', 0.1]]);
+  assert.deepEqual(v.keywords.map((k) => [k.label, k.match]), [['high', '확장'], ['low', '일치']]);
+  assert.deepEqual(v.failed, ['devices']);
+});
+
+check('googleDetailView: empty or missing detail does not throw and shows nothing', () => {
+  for (const input of [null, undefined, {}, { rows: [] }]) {
+    const v = Ad.googleDetailView(input);
+    assert.deepEqual([v.totals.impressions, v.days.length, v.hours.length, v.weekdays.length, v.devices.length, v.keywords.length], [0, 0, 0, 0, 0, 0]);
+    assert.equal(v.totals.ctr, null); assert.equal(v.totals.cpcMicros, null); assert.equal(v.summary, '');
+  }
+  assert.equal(Ad.googleDetailView({ rows: [], hours: [{ name: '99', impressions: 5 }] }).hours.length, 0);
+});
+
 console.log(`ad-core: ${count}개 통과`);
