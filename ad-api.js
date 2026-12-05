@@ -90,5 +90,19 @@
   }
   async function fetchDaangnAdsPerformance(/* { from, to } */) { return { ...NOT_CONNECTED }; }
 
-  return { normalizeAdPerformance, toDbRow, checkNaverStatus, fetchNaverAdsPerformance, fetchNaverDetail, fetchDaangnAdsPerformance, NOT_CONNECTED };
+  // 관리자 인증은 서버 함수에서 확인하며 비밀값은 브라우저로 전달하지 않는다.
+  async function fetchGoogleDetail({ from, to } = {}, invoke) {
+    if (typeof invoke !== 'function') return { connected: false, detail: null, message: '구글 광고가 아직 연결되지 않았어요.' };
+    try {
+      const { status, body } = await invoke('ad-sync-google', { from, to }) || {};
+      if (status === 404) return { connected: false, detail: null, message: '구글 광고 연결을 아직 준비하고 있어요.' };
+      if (status === 401 || status === 403) return { connected: false, detail: null, message: '관리자로 로그인한 상태에서 확인해 주세요.' };
+      if (!body || typeof body !== 'object') return { connected: false, detail: null, message: '구글 광고 연결 상태를 확인하지 못했어요.' };
+      if (body.connected === false) return { connected: false, detail: null, message: body.message || '구글 광고가 아직 연결되지 않았어요.' };
+      if (!body.detail) return { connected: true, detail: null, message: body.message || '구글 광고를 불러오지 못했어요.' };
+      return { connected: true, detail: body.detail, message: body.message || '' };
+    } catch { return { connected: false, detail: null, message: '서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.' }; }
+  }
+
+  return { normalizeAdPerformance, toDbRow, checkNaverStatus, fetchNaverAdsPerformance, fetchNaverDetail, fetchDaangnAdsPerformance, fetchGoogleDetail, NOT_CONNECTED };
 });

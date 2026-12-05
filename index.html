@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>pharmacy management</title>
-    <link rel="stylesheet" href="styles.css?v=20261201b" />
+    <link rel="stylesheet" href="styles.css?v=20261202google" />
     <link rel="stylesheet" href="structure-map.css?v=20261114f" />
   </head>
   <body>
@@ -308,6 +308,17 @@
                 <div class="ad-custom" id="adCustom" hidden><input id="adFrom" type="date" aria-label="시작일" /> <span>~</span> <input id="adTo" type="date" aria-label="끝일" /><p class="msg-warning" id="adCustomWarn" hidden>시작일이 끝일보다 늦어요.</p></div></div>
               <div class="ad-filter"><span class="msg-label">매체</span><div class="msg-choices" id="adFilterPlatform" role="group" aria-label="매체"></div></div>
             </div>
+          </section>
+
+          <section class="panel ad-block" id="adGoogleDetail" hidden aria-labelledby="adGoogleTitle">
+            <h3 id="adGoogleTitle">구글 광고 자세히 보기</h3>
+            <p class="ad-note" id="adGoogleStatus" role="status"></p>
+            <button type="button" class="msg-choice" id="adGoogleRetry">다시 불러오기</button>
+            <div class="ad-kpi" id="adGoogleKpi"></div>
+            <h4>캠페인별 실적</h4>
+            <div class="table-wrap"><table class="ad-table" id="adGoogleTable"></table></div>
+            <p class="ad-note">구글에서 선택한 기간의 실적을 바로 불러옵니다. 전환은 구글 광고 계정에 설정된 기준입니다.</p>
+            <p><a href="https://business.google.com/add" target="_blank" rel="noopener noreferrer">구글 지도 약국 정보 확인 ↗</a> · <a href="https://ads.google.com/" target="_blank" rel="noopener noreferrer">구글 광고 열기 ↗</a></p>
           </section>
 
           <section class="panel ad-block"><div class="ad-kpi" id="adKpi"></div></section>
@@ -614,8 +625,8 @@
     <script src="qr-code.js?v=20261129a"></script>
     <script src="messaging-core.js?v=20261129a"></script>
     <script src="ad-core.js?v=20261201b"></script>
-    <script src="ad-api.js?v=20261130e"></script>
+    <script src="ad-api.js?v=20261202google"></script>
     <script src="app.js?v=20261129a"></script>
-    <script src="ad-view.js?v=20261201b"></script>
+    <script src="ad-view.js?v=20261202google"></script>
   </body>
 </html>

@@ -707,3 +707,5 @@ html[data-theme="dark"] .ad-badge.is-good,html[data-theme="dark"] .ad-delta.is-u
 @media(max-width:560px){.ad-kpi{grid-template-columns:1fr}.ad-form-grid{grid-template-columns:1fr}.ad-kpi-value{font-size:24px}.ad-filters select{width:100%}.ad-form .login-button{width:100%}}
 
 .ad-note{margin:8px 2px 0;color:var(--muted);font-size:13px;line-height:1.6}
+.view.show-google-only > :not(.ad-top):not(#adGoogleDetail) { display: none !important; }
+.view.show-google-only .ad-mode { display: none; }

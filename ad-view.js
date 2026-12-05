@@ -9,7 +9,7 @@
     loaded: false, loading: false, loadError: false,
     real: { ads: [], sales: [], experiments: [], daangn: [], changes: [] },
     filters: { period: '30d', from: '', to: '', platform: '' },
-    regionSort: 'clicks', regionTrend: 'impressions', abStart: '', daangn: { period: '30d', sort: 'impressions', all: false }, naver: { connected: false, period: '7d', loading: false, result: null, request: 0 }, started: false
+    regionSort: 'clicks', regionTrend: 'impressions', abStart: '', daangn: { period: '30d', sort: 'impressions', all: false }, naver: { connected: false, period: '7d', loading: false, result: null, request: 0 }, google: { key: '', request: 0, loading: false, result: null }, started: false
   };
   const data = () => state.real;
   // 지금 하고 있는 문구 비교. ads는 [기존 광고, 새 광고] 순서이고 id는 당근 광고 번호다. 테스트가 바뀌면 여기만 고친다.
@@ -94,7 +94,7 @@
   function renderFilters() {
     const f = state.filters;
     makeChips($('#adFilterPeriod'), PERIODS.map(([value, label]) => ({ value, label })), (v) => f.period === v, (v) => { f.period = v; $('#adCustom').hidden = v !== 'custom'; renderAll(); });
-    makeChips($('#adFilterPlatform'), [{ value: '', label: '둘 다' }, { value: 'naver', label: '네이버 검색광고' }, { value: 'daangn', label: '당근' }], (v) => f.platform === v, (v) => { f.platform = v; renderAll(); });
+    makeChips($('#adFilterPlatform'), [{ value: '', label: '둘 다' }, { value: 'naver', label: '네이버 검색광고' }, { value: 'daangn', label: '당근' }, { value: 'google', label: '구글' }], (v) => f.platform === v, (v) => { f.platform = v; renderAll(); });
     $('#adCustom').hidden = f.period !== 'custom';
   }
 
@@ -731,7 +731,7 @@
   // 서버 함수 호출(키는 서버에만 있고, 여기서는 로그인 토큰만 보낸다).
   async function invokeFunction(name, body) {
     // 이 컴퓨터의 로컬 서버(tools/local-erp-server.js)로 열었으면 그 서버의 함수를 부른다. 이때는 로그인 토큰도 보내지 않는다.
-    const local = window.LOCAL_FUNCTIONS_URL;
+    const local = name === 'ad-sync-google' ? '' : window.LOCAL_FUNCTIONS_URL;
     const response = await fetch(`${local || config.supabaseUrl}/functions/v1/${name}`, {
       method: 'POST',
       headers: local ? { 'Content-Type': 'application/json' } : { apikey: config.supabasePublishableKey, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
@@ -797,10 +797,50 @@
     const history = Ad.filterRows(data().ads, { platform: f.platform });
     return { range, prevRange, cur, prev: Ad.filterRows(data().ads, adFilterFor(prevRange)), comparable: Ad.previousCovered(history, cur, prevRange) };
   }
+
+  // 구글 값은 서버에서만 받아 보며, 연결 전에는 0원이 아닌 미확인으로 표시한다.
+  function renderGoogle() {
+    const g = state.google;
+    const detail = g.result?.detail;
+    const rows = Array.isArray(detail?.rows) ? detail.rows : [];
+    const status = $('#adGoogleStatus');
+    status.textContent = g.loading ? '구글 광고 실적을 불러오는 중이에요…' : g.result?.message || (g.result?.connected ? (rows.length ? `선택한 기간의 구글 광고 실적이에요.${detail.truncated ? ' 조회 한도에 도달하여 아래 숫자는 일부 실적의 합계예요.' : ''}${detail.timeZone ? ` 기준 시간대: ${detail.timeZone}` : ''}` : '선택한 기간에 광고 실적이 없어요.') : '아직 연결되지 않았어요. 구글 계정과 연결 서비스 준비가 필요해요.');
+    $('#adGoogleRetry').disabled = g.loading;
+    const kpi = $('#adGoogleKpi');
+    const table = $('#adGoogleTable');
+    if (!detail || !rows.length) { kpi.replaceChildren(); table.replaceChildren(); return; }
+    const sum = (field) => rows.reduce((total, row) => total + Number(row[field] || 0), 0);
+    const impressions = sum('impressions'); const clicks = sum('clicks'); const cost = sum('costMicros') / 1000000;
+    const currency = /^[A-Z]{3}$/.test(detail.currencyCode || '') ? detail.currencyCode : '';
+    const money = (value) => currency ? `${Number(value).toLocaleString('ko-KR', { maximumFractionDigits: 2 })} ${currency}` : '—';
+    kpi.replaceChildren(kpiCard('광고비', money(cost)), kpiCard('노출', `${fmtInt(impressions)}회`), kpiCard('클릭', `${fmtInt(clicks)}회`, `클릭률 ${impressions ? fmtPct(clicks / impressions) : '—'}`), kpiCard('전환', `${Number(sum('conversions').toFixed(2)).toLocaleString('ko-KR')}건`));
+    const statusLabel = { ENABLED: '사용 중', PAUSED: '일시중지', REMOVED: '삭제됨' };
+    renderTable(table, ['날짜', '캠페인', '현재 상태', '노출', '클릭', '광고비', '전환'], rows.map((row) => ({ cells: [row.date || '—', row.campaign || '—', statusLabel[row.status] || '확인 필요', fmtInt(Number(row.impressions)), fmtInt(Number(row.clicks)), money(Number(row.costMicros) / 1000000), Number(row.conversions || 0).toLocaleString('ko-KR')] })), '실적이 없어요.');
+  }
+
+  async function loadGoogle(range) {
+    const g = state.google; const key = `${range.from}:${range.to}`;
+    if (g.key === key) return;
+    g.key = key; const request = ++g.request; g.loading = true; g.result = null; renderGoogle();
+    let result;
+    try { result = await window.AdApi.fetchGoogleDetail({ from: range.from, to: range.to }, invokeFunction); }
+    catch { result = { connected: false, detail: null, message: '구글 광고를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.' }; }
+    if (request !== g.request) return;
+    g.result = result; g.loading = false;
+    if (state.filters.platform === 'google') renderGoogle();
+  }
   function renderAll() {
     if (!$('#adEfficiency')) return;
+    const googleSelected = state.filters.platform === 'google';
+    $('#adEfficiency').classList.toggle('show-google-only', googleSelected);
+    $('#adGoogleDetail').hidden = !googleSelected;
+    if (!googleSelected && state.google.key) { state.google.request += 1; state.google.key = ''; state.google.loading = false; state.google.result = null; }
     renderMode();
     const ctx = buildContext();
+    if (googleSelected) {
+      if (!ctx.range) { state.google.request += 1; state.google.key = ''; state.google.loading = false; state.google.result = { message: '기간을 확인해 주세요.' }; renderGoogle(); return; }
+      renderGoogle(); loadGoogle(ctx.range); return;
+    }
     renderKpi(ctx); renderAb(); renderNaverDetail(); renderDaangnDetail(); renderTrend(ctx); renderRegionTable(ctx); renderInsights(ctx);
     renderExperiments();
     if (state.syncApiButton) state.syncApiButton();
@@ -817,6 +857,7 @@
     $('#adAbStart').addEventListener('change', () => saveAbStart($('#adAbStart').value));
     $('#adAbAuto').addEventListener('click', () => saveAbStart(''));
     $('#adKeywordMore').addEventListener('click', () => { state.daangn.all = !state.daangn.all; renderDaangnDetail(); });
+    $('#adGoogleRetry').addEventListener('click', () => { state.google.key = ''; renderAll(); });
     ['#adFrom', '#adTo'].forEach((selector) => $(selector).addEventListener('input', () => { state.filters.from = $('#adFrom').value; state.filters.to = $('#adTo').value; renderAll(); }));
     $('#adNav').addEventListener('click', reload);
     // 접혀 있을 때는 폭을 알 수 없으니 펼치면 그 폭에 맞춰 다시 그린다.

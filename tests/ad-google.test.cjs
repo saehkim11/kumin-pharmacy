@@ -1,0 +1,21 @@
+const assert = require('node:assert/strict');
+const { fetchGoogleDetail } = require('../ad-api.js');
+(async () => {
+  const { validRange, makeQuery, mapResponse } = await import('../supabase/functions/ad-sync-google/mapping.mjs');
+  assert.equal(validRange('2026-02-30', '2026-03-01'), false);
+  assert.equal(validRange('2026-01-01', '2027-01-02'), false);
+  assert.throws(() => makeQuery("2026-01-01' OR 1=1", '2026-01-02'));
+  const detail = mapResponse([{ results: [{ customer: { currencyCode: 'KRW', timeZone: 'Asia/Seoul' }, campaign: { name: 'A', status: 'ENABLED' }, segments: { date: '2026-12-01' }, metrics: { impressions: '100', clicks: '5', costMicros: '12000000', conversions: 1.5 } }] }]);
+  assert.equal(detail.rows[0].costMicros, 12000000);
+  assert.equal(detail.rows[0].conversions, 1.5);
+  assert.equal(detail.currencyCode, 'KRW');
+  assert.equal(detail.timeZone, 'Asia/Seoul');
+  assert.deepEqual(mapResponse([]).rows, []);
+  assert.equal((await fetchGoogleDetail({}, async () => ({ status: 404 }))).connected, false);
+  const failure = await fetchGoogleDetail({}, async () => ({ status: 502, body: { connected: true, detail: null, message: '실패' } }));
+  assert.equal(failure.connected, true);
+  assert.equal(failure.message, '실패');
+  const success = await fetchGoogleDetail({ from: '2026-12-01', to: '2026-12-01' }, async (name, payload) => { assert.equal(name, 'ad-sync-google'); assert.equal(payload.from, '2026-12-01'); return { status: 200, body: { connected: true, detail } }; });
+  assert.equal(success.detail.rows[0].clicks, 5);
+  console.log('Google Ads 연결 형식 검사 통과');
+})().catch((error) => { console.error(error); process.exitCode = 1; });
