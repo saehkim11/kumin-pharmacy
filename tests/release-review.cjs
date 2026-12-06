@@ -81,7 +81,8 @@ async function runReleaseReview() {
     } catch { throw new Error('Release review login failed (credentials omitted)'); }
 
     // A partial name must not silently become an unlinked pet sale.
-    await page.locator('.sidebar [data-view=sales]').click();
+    await page.locator('.sidebar [data-view=pets]').click();
+    await page.evaluate(() => showSalePanel('pet'));
     await page.locator('#saleProductSearch').fill('ㅂ');
     await page.locator('#saleProductSuggestions .product-suggestion').first().click();
     await page.locator('#salePrice').fill('1000');
@@ -156,8 +157,9 @@ async function runReleaseReview() {
     results.push('task A/B response race, status failure feedback, comment failure draft retention');
 
     // Keyboard traversal must advance instead of resetting the first suggestion.
-    for (const [view, input, list] of [['sales', '#saleProductSearch', '#saleProductSuggestions'], ['purchases', '#purchaseProductSearch', '#purchaseProductSuggestions']]) {
+    for (const [view, input, list] of [['pets', '#saleProductSearch', '#saleProductSuggestions'], ['purchases', '#purchaseProductSearch', '#purchaseProductSuggestions']]) {
       await page.locator(`.sidebar [data-view=${view}]`).click();
+      if (view === 'pets') await page.locator('#petSaleNoPetButton').click();
       await page.locator(input).fill('ㅂ');
       await page.locator(input).press('ArrowDown');
       const first = await page.locator(input).getAttribute('aria-activedescendant');
@@ -168,7 +170,8 @@ async function runReleaseReview() {
       assert.equal(await page.locator(list).isVisible(), false);
     }
     await page.evaluate(() => { salePetDirectory = new Map([['검수펫 하나', 'one'], ['검수펫 둘', 'two']]); });
-    await page.locator('.sidebar [data-view=sales]').click();
+    await page.locator('.sidebar [data-view=pets]').click();
+    await page.evaluate(() => showSalePanel('pet'));
     await page.locator('#salePetSearch').fill('검수펫');
     await page.locator('#salePetSearch').press('ArrowDown');
     const petFirst = await page.locator('#salePetSearch').getAttribute('aria-activedescendant');

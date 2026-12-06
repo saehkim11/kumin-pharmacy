@@ -58,10 +58,6 @@ const salePetSearch = document.querySelector('#salePetSearch');
 const salePetSuggestions = document.querySelector('#salePetSuggestions');
 let activeSalePetSuggestionIndex = -1;
 const salePetId = document.querySelector('#salePetId');
-const salePetHistorySection = document.querySelector('#salePetHistorySection');
-const salePetHistoryTitle = document.querySelector('#salePetHistoryTitle');
-const salePetHistoryRows = document.querySelector('#salePetHistoryRows');
-const salePetHistoryEmpty = document.querySelector('#salePetHistoryEmpty');
 const salesHistorySection = document.querySelector('#salesHistorySection');
 const petPurchaseRows = document.querySelector('#petPurchaseRows');
 const petPurchaseEmpty = document.querySelector('#petPurchaseEmpty');
@@ -108,45 +104,13 @@ async function loadSalePetOptions() {
   }
 }
 
-// 반려동물을 선택하면 하단을 전체 월별 내역 대신 그 반려동물의 구매 이력으로 전환
-let salePetHistoryVersion = 0;
-async function updateSalePetHistory() {
-  const requestVersion = ++salePetHistoryVersion;
+// 판매 대상 반려동물이 바뀌면 문자 동의 칸과 손님 칸을 맞춘다(구매 이력은 아래 반려동물 상세에 나온다)
+function syncSalePetTarget() {
   updateSaleConsent();
   const label = salePetSearch.value.trim();
   const petId = label ? salePetDirectory.get(label) : null;
-  if (!petId) {
-    salePetHistorySection.hidden = true;
-    salesHistorySection.hidden = false;
-    return;
-  }
-  salesHistorySection.hidden = true;
-  salePetHistorySection.hidden = false;
-  salePetHistoryTitle.textContent = `구매 이력 — ${label}`;
-  salePetHistoryRows.replaceChildren();
-  salePetHistoryEmpty.hidden = true;
-  try {
-    const rows = await apiAll(`sale_items?select=quantity,amount,products(name),sales(sold_at)&pet_id=eq.${petId}`);
-    if (requestVersion !== salePetHistoryVersion) return;
-    rows.sort((a, b) => (b.sales?.sold_at || '').localeCompare(a.sales?.sold_at || ''));
-    if (!rows.length) {
-      salePetHistoryRows.replaceChildren();
-      salePetHistoryEmpty.hidden = false;
-    } else {
-      salePetHistoryEmpty.hidden = true;
-      salePetHistoryRows.replaceChildren(...rows.map((row) => {
-        const tr = document.createElement('tr');
-        [row.sales?.sold_at?.slice(0, 10) || '—', row.products?.name || '—', row.quantity, `${Math.round(row.amount).toLocaleString('ko-KR')}원`].forEach((value) => {
-          const cell = document.createElement('td'); cell.textContent = value; tr.append(cell);
-        });
-        return tr;
-      }));
-    }
-  } catch {
-    if (requestVersion !== salePetHistoryVersion) return;
-    salePetHistoryRows.replaceChildren();
-    salePetHistoryEmpty.hidden = false;
-  }
+  salePetId.value = petId ? String(petId) : '';
+  refreshSaleCustomerVisibility();
 }
 const purchaseSupplier = document.querySelector('#purchaseSupplier');
 const purchaseDate = document.querySelector('#purchaseDate');
@@ -183,11 +147,14 @@ const petTimeline = document.querySelector('#petTimeline');
 const petTimelineEmpty = document.querySelector('#petTimelineEmpty');
 const petSpeciesLabel = { dog: '강아지', cat: '고양이', unknown: '미상' };
 const petSexLabel = { male: '수컷', female: '암컷', unknown: '미상' };
-const petVisitForm = document.querySelector('#petVisitForm');
-const petVisitDate = document.querySelector('#petVisitDate');
-const petVisitRecord = document.querySelector('#petVisitRecord');
-const petVisitDetail = document.querySelector('#petVisitDetail');
-const petVisitFormMessage = document.querySelector('#petVisitFormMessage');
+// 판매와 진료기록을 한 번에 저장하는 칸(반려동물을 연 판매 구역에만 보인다)
+const saleVisitBox = document.querySelector('#saleVisitBox');
+const saleVisitRecord = document.querySelector('#saleVisitRecord');
+const saleVisitDetail = document.querySelector('#saleVisitDetail');
+const saleVisitRetry = document.querySelector('#saleVisitRetry');
+let saleVisitManual = false; // 직원이 진료기록을 직접 고쳐 쓰면 자동 채우기를 멈춘다
+let saleVisitPetId = null; // 진료기록 칸이 어느 반려동물용인지(아이가 바뀌면 비운다)
+let saleVisitRetryDate = null; // 진료기록만 실패했을 때 다시 저장할 날짜
 const petVisitRecordOptions = document.querySelector('#petVisitRecordOptions');
 const petVisitDetailOptions = document.querySelector('#petVisitDetailOptions');
 const newPetToggle = document.querySelector('#newPetToggle');
@@ -366,9 +333,9 @@ menuButtons.forEach((button) => {
 
 // ---------- 사이트 구조: 실제 업무의 입력 → 기록 → 조회 흐름 ----------
 const siteFlowNodes = {
-  sale: { label: '판매 등록', subtitle: '상품 · 수량 · 판매가 입력', view: 'sales', note: '상품을 목록에 담고 판매 등록을 눌러야 저장됩니다. 반려동물은 선택 항목입니다.', effects: ['등록이 완료되면 판매 내역과 대시보드가 갱신됩니다.', '구매 이력을 남기려면 판매 목록에 담기 전에 반려동물을 선택하세요.'] },
+  sale: { label: '판매 등록', subtitle: '상품 · 수량 · 판매가 입력', view: 'pets', note: '상품을 목록에 담고 판매 등록을 눌러야 저장됩니다. 반려동물은 선택 항목입니다.', effects: ['등록이 완료되면 판매 내역과 대시보드가 갱신됩니다.', '구매 이력을 남기려면 판매 목록에 담기 전에 반려동물을 선택하세요.'] },
   saleRecord: { label: '판매 기록 저장', subtitle: '판매일 · 결제수단 · 판매 품목', note: '판매 한 건과 그 안에 담긴 상품별 수량·금액을 함께 기록합니다.', effects: ['목록에 담기만 한 상품은 아직 판매 기록이 아닙니다.', '재고를 관리하는 상품은 판매 수량만큼 재고가 줄어듭니다.'] },
-  history: { label: '월별 판매 내역', subtitle: '일자별 · 품목별 확인', view: 'sales', note: '판매 관리 아래쪽에서 선택한 월의 신규 판매와 엑셀 과거 판매를 함께 확인합니다. 엑셀 자료는 기존 권한에 따라 관리자에게 표시됩니다.', effects: ['방금 등록한 판매일이 속한 월을 선택하세요.', '일자별은 날짜를 눌러 상세 품목을 보고, 품목별은 상품별 합계를 봅니다.'] },
+  history: { label: '월별 판매 내역', subtitle: '일자별 · 품목별 확인', view: 'sales', note: '판매 기록 화면 아래쪽에서 선택한 월의 신규 판매와 엑셀 과거 판매를 함께 확인합니다. 엑셀 자료는 기존 권한에 따라 관리자에게 표시됩니다.', effects: ['방금 등록한 판매일이 속한 월을 선택하세요.', '일자별은 날짜를 눌러 상세 품목을 보고, 품목별은 상품별 합계를 봅니다.'] },
   pets: { label: '반려동물 구매 이력', subtitle: '반려동물을 선택한 판매만', view: 'pets', note: '판매 시 선택한 반려동물의 상세 화면에서 구매한 상품·수량·금액을 확인합니다.', effects: ['반려동물을 선택하지 않은 판매는 구매 이력에 나타나지 않습니다.', '잘못 담았다면 목록에서 빼고 반려동물을 선택해 다시 담으세요.', '과거 매출 자료에는 반려동물 연결 정보가 없습니다.'] },
   dashboard: { label: '대시보드', subtitle: '매출 · 판매 건수 · 수익', view: 'dashboard', note: '판매 기록을 바탕으로 매출과 판매 건수를 요약합니다. 수익과 마진율은 관리자에게 표시합니다.', effects: ['카드에 표시된 기준일·기준월을 함께 확인하세요.', '원가 자료가 충분하지 않으면 수익·마진율을 실제 이익으로 단정하지 마세요.'] },
   analytics: { label: '수익성 분석', subtitle: '매출 · 원가 비교 · 저장 후 자동 갱신', view: 'analytics', admin: true, note: '판매 금액에서 기록된 원가를 빼서 매출총이익과 마진율을 계산합니다.', effects: ['입고·원가 기록이 충분해야 수익을 올바르게 판단할 수 있습니다.', '판매·입고를 등록하면 분석 자료도 자동으로 갱신됩니다. 조회 실패 안내가 나오면 새로고침해 확인하세요.'] },
@@ -380,9 +347,9 @@ const siteFlowNodes = {
   taskRecord: { label: '공유 업무 기록', subtitle: '업무 · 담당자 · 상태 · 댓글', note: '같은 업무 기록을 달력과 오늘 일정에서 함께 확인합니다.', effects: ['날짜를 누르면 그날 업무 목록에서 원하는 업무를 선택할 수 있습니다.', '상태 변경은 관리자 또는 담당자에게 허용된 범위에서 처리합니다.'] },
   calendar: { label: '업무 달력 · 상세', subtitle: '업무 선택 · 상태 변경 · 댓글', view: 'tasks', note: '날짜별 업무를 보고 상세 목록에서 제목 전체와 현재 상태를 확인합니다.', effects: ['같은 날 여러 업무가 있으면 각각 선택해 확인할 수 있습니다.', '상태 저장과 댓글 등록은 별도의 버튼입니다.'] },
   schedule: { label: '대시보드 오늘 일정', subtitle: '오늘 · 내일 · 이번주 확인', view: 'dashboard', note: '조회 범위에 해당하는 업무와 예약을 시간순으로 확인합니다.', effects: ['날짜나 시간을 바꾸면 해당 조회 범위에서 확인하세요.', '다른 사용자가 바꾼 내용은 새로고침 후 확인하세요.'] },
-  legacy: { label: '가져온 과거 매출', subtitle: '이전 업무 자료 · 조회용', admin: true, note: '이전에 가져온 과거 매출 자료입니다. 새 판매는 판매 관리에서 등록합니다.', effects: ['과거 자료를 조회해도 새로운 판매가 생성되지는 않습니다.', '과거 자료에는 현재 반려동물 구매 이력 연결이 없습니다.'] },
-  legacyRecord: { label: '과거 판매 자료', subtitle: '일자 · 상품 · 수량 · 금액', admin: true, note: '현재 판매 기록과 구분해서 보관된 과거 자료입니다.', effects: ['매출 분석의 월·상품 검색과 비교, 판매 관리의 판매 기록 조회에 사용합니다.', '대시보드 최근 30일 그래프는 같은 날짜의 신규 판매가 없으면 과거 매출을 참고합니다. 두 자료를 같은 날짜에 더하지 않습니다.'] },
-  legacyView: { label: '매출 분석', subtitle: '월별 · 상품별 · 전년 비교', view: 'legacySales', admin: true, note: '가져온 과거 매출의 일별 추이·상품별·요일별·마진율·기간 비교를 확인합니다.', effects: ['최근 3개월과 전년 동기에도 상품 검색이 적용됩니다.', '새로 등록한 판매는 판매 관리의 판매 기록 조회에서 확인하세요.'] },
+  legacy: { label: '가져온 과거 매출', subtitle: '이전 업무 자료 · 조회용', admin: true, note: '이전에 가져온 과거 매출 자료입니다. 새 판매는 고객·진료·판매 화면에서 등록합니다.', effects: ['과거 자료를 조회해도 새로운 판매가 생성되지는 않습니다.', '과거 자료에는 현재 반려동물 구매 이력 연결이 없습니다.'] },
+  legacyRecord: { label: '과거 판매 자료', subtitle: '일자 · 상품 · 수량 · 금액', admin: true, note: '현재 판매 기록과 구분해서 보관된 과거 자료입니다.', effects: ['매출 분석의 월·상품 검색과 비교, 판매 기록 화면의 판매 기록 조회에 사용합니다.', '대시보드 최근 30일 그래프는 같은 날짜의 신규 판매가 없으면 과거 매출을 참고합니다. 두 자료를 같은 날짜에 더하지 않습니다.'] },
+  legacyView: { label: '매출 분석', subtitle: '월별 · 상품별 · 전년 비교', view: 'legacySales', admin: true, note: '가져온 과거 매출의 일별 추이·상품별·요일별·마진율·기간 비교를 확인합니다.', effects: ['최근 3개월과 전년 동기에도 상품 검색이 적용됩니다.', '새로 등록한 판매는 판매 기록 화면의 판매 기록 조회에서 확인하세요.'] },
   forecast: { label: '날씨 · 인구 예측', subtitle: '향후 14일의 참고 전망', view: 'legacySales', admin: true, note: '과거 매출과 날씨·생활인구 자료를 이용해 향후 매출을 추정합니다.', effects: ['예측은 오늘 기준 전체 상품 전망이며 조회 월·상품 검색은 적용되지 않습니다.', '예측값은 실제 매출이나 확정 예약 금액이 아닙니다.'] },
   trend: { label: '최근 30일 매출 그래프', subtitle: '신규 판매 우선 · 과거 자료 참고', view: 'dashboard', admin: true, note: '날짜별 신규 판매가 있으면 그 금액을 사용하고, 없으면 그날의 과거 매출 자료를 참고합니다.', effects: ['과거 매출은 다른 화면과 완전히 분리된 자료가 아닙니다.', '대시보드 요약 카드와 최근 30일 그래프는 집계 기준이 다를 수 있습니다.'] },
 };
@@ -390,7 +357,7 @@ const siteFlowRoutes = [
   { id: 'sale', label: '판매', question: '판매를 등록하면 어디에 보이나요?', summary: '판매 등록을 완료하면 판매 내역·대시보드에 반영됩니다. 반려동물을 골랐다면 구매 이력도 연결됩니다.', stages: [['sale'], ['saleRecord'], ['history', 'pets', 'dashboard', 'analytics']], arrows: ['등록 완료', '기록을 함께 조회'], caution: '반려동물 구매 이력은 판매할 때 반려동물을 선택한 경우에만 연결됩니다.' },
   { id: 'purchase', label: '입고 · 재고', question: '입고한 상품과 매입 단가는 어디로 이어지나요?', summary: '입고를 등록하면 수량·원가를 기록하고, 재고 확인·매입단가 조회·수익 계산에 사용합니다.', stages: [['purchase'], ['purchaseRecord'], ['stock', 'cost', 'analytics']], arrows: ['실제 입고 저장', '수량과 원가 반영'], caution: '참고 단가를 조회하는 것과 실제 입고를 등록하는 것은 다릅니다.' },
   { id: 'tasks', label: '공유 업무', question: '등록한 업무를 직원과 어떻게 함께 보나요?', summary: '관리자가 만든 업무를 달력과 대시보드 일정에서 함께 확인하고, 상세 화면에서 상태와 댓글을 남깁니다.', stages: [['task'], ['taskRecord'], ['calendar', 'schedule']], arrows: ['담당자와 날짜 저장', '같은 업무 함께 보기'], caution: '같은 날의 업무는 날짜를 누른 뒤 목록에서 각각 선택하세요.' },
-  { id: 'legacy', label: '과거 매출', question: '과거 자료와 새 판매는 어떻게 구분되나요?', summary: '과거 자료는 매출관리·예측에 사용하며, 대시보드 최근 30일 그래프에서도 날짜별 보충 자료로 참고합니다.', stages: [['legacy'], ['legacyRecord'], ['legacyView', 'forecast', 'trend']], arrows: ['가져온 자료 보관', '조회와 비교에 사용'], caution: '새 판매는 판매 관리에서 등록합니다. 과거 자료 조회로 새 판매나 반려동물 구매 이력이 만들어지지 않습니다.' },
+  { id: 'legacy', label: '과거 매출', question: '과거 자료와 새 판매는 어떻게 구분되나요?', summary: '과거 자료는 매출관리·예측에 사용하며, 대시보드 최근 30일 그래프에서도 날짜별 보충 자료로 참고합니다.', stages: [['legacy'], ['legacyRecord'], ['legacyView', 'forecast', 'trend']], arrows: ['가져온 자료 보관', '조회와 비교에 사용'], caution: '새 판매는 고객·진료·판매 화면에서 등록합니다. 과거 자료 조회로 새 판매나 반려동물 구매 이력이 만들어지지 않습니다.' },
 ];
 let selectedSiteFlow = 'sale';
 
@@ -1522,8 +1489,8 @@ function renderProductSuggestions(keyword = '') {
   if (!suggested.length) {
     const empty = document.createElement('p');
     empty.className = 'suggestion-empty';
-    empty.textContent = '일치하는 상품이 없습니다. 상품명, 코드 또는 초성을 다시 입력하세요.';
-    saleProductSuggestions.append(empty);
+    empty.textContent = '일치하는 상품이 없습니다. 상품명, 코드 또는 초성을 다시 입력하세요. 없는 상품이면 아래 버튼으로 새로 등록할 수 있어요.';
+    saleProductSuggestions.append(empty, createQuickAddOpenButton());
     saleProductSuggestions.hidden = false;
     return;
   }
@@ -1542,6 +1509,7 @@ function renderProductSuggestions(keyword = '') {
     option.addEventListener('click', () => selectSaleProduct(product));
     saleProductSuggestions.append(option);
   });
+  saleProductSuggestions.append(createQuickAddOpenButton());
   saleProductSuggestions.hidden = false;
   saleProductHint.textContent = keyword.trim() ? `${suggested.length}개 상품을 찾았습니다. ↑↓와 Enter로도 선택할 수 있습니다.` : '최근 선택 상품과 추천 상품입니다. 상품명·코드·초성으로 찾을 수 있습니다.';
 }
@@ -1556,6 +1524,136 @@ function moveSuggestion(step) {
   activeOption.scrollIntoView({ block: 'nearest' });
 }
 
+// ---------- 판매 중 [+ 새 상품 등록] ----------
+const productQuickAdd = document.querySelector('#productQuickAdd');
+const quickAddName = document.querySelector('#quickAddName');
+const quickAddPrice = document.querySelector('#quickAddPrice');
+const quickAddCategories = document.querySelector('#quickAddCategories');
+const quickAddSimilar = document.querySelector('#quickAddSimilar');
+const quickAddMessage = document.querySelector('#quickAddMessage');
+const quickAddSubmit = document.querySelector('#quickAddSubmit');
+const QUICK_ADD_CATEGORIES = ['사료', '용품', '간식'];
+let quickAddCategory = '';
+let quickAddDuplicateFromServer = '';
+
+function normalizeProductName(text) { return String(text || '').toLowerCase().replace(/\s+/g, ''); }
+
+function createQuickAddOpenButton() {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'quick-add-open';
+  button.textContent = '+ 새 상품 등록';
+  button.addEventListener('mousedown', (event) => event.preventDefault());
+  button.addEventListener('click', () => openProductQuickAdd(saleProductSearch.value.trim()));
+  return button;
+}
+
+function findQuickAddMatches(name) {
+  const key = normalizeProductName(name);
+  if (!key) return { exact: null, similar: [] };
+  const exact = products.find((product) => normalizeProductName(product.name) === key) || null;
+  const similar = products.filter((product) => product !== exact && normalizeProductName(product.name).includes(key)).slice(0, 3);
+  return { exact, similar };
+}
+
+function updateQuickAddState() {
+  const name = quickAddName.value.trim();
+  const { exact, similar } = findQuickAddMatches(name);
+  const duplicate = Boolean(exact) || Boolean(name && normalizeProductName(name) === quickAddDuplicateFromServer);
+  quickAddSimilar.replaceChildren();
+  const list = exact ? [exact] : similar;
+  if (duplicate || list.length) {
+    const title = document.createElement('p');
+    title.className = 'quick-add-note';
+    title.textContent = duplicate ? '이미 등록된 상품입니다. 아래에서 골라 주세요.' : '비슷한 이름의 상품이 이미 있어요. 같은 상품이면 눌러서 고르세요.';
+    quickAddSimilar.append(title);
+    list.forEach((product) => {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'product-suggestion quick-add-similar-card';
+      card.innerHTML = '<span><b></b><small></small></span><em></em>';
+      card.querySelector('b').textContent = product.name;
+      card.querySelector('small').textContent = `${product.code} · 재고 ${product.product_stock?.[0]?.quantity ?? '—'}개`;
+      card.querySelector('em').textContent = `${Number(product.sale_price).toLocaleString('ko-KR')}원`;
+      card.addEventListener('click', () => { closeProductQuickAdd(); selectSaleProduct(product); });
+      quickAddSimilar.append(card);
+    });
+  }
+  const priceText = quickAddPrice.value.trim();
+  const price = Number(priceText);
+  const priceOk = priceText !== '' && Number.isFinite(price) && price >= 0;
+  quickAddSubmit.disabled = !(name && QUICK_ADD_CATEGORIES.includes(quickAddCategory) && priceOk && !duplicate);
+  if (duplicate) quickAddMessage.textContent = '';
+  else quickAddMessage.textContent = !name ? '상품 이름을 입력해 주세요.' : !quickAddCategory ? '종류(사료·용품·간식)를 골라 주세요.' : !priceOk ? '가격을 숫자로 입력해 주세요.' : '';
+}
+
+function renderQuickAddCategories() {
+  quickAddCategories.replaceChildren(...QUICK_ADD_CATEGORIES.map((label) => {
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'msg-choice'; button.textContent = label; button.dataset.value = label;
+    button.setAttribute('aria-pressed', String(quickAddCategory === label));
+    button.addEventListener('click', () => { quickAddCategory = label; renderQuickAddCategories(); updateQuickAddState(); });
+    return button;
+  }));
+}
+
+function openProductQuickAdd(prefill = '') {
+  closeProductSuggestions();
+  quickAddName.value = prefill;
+  quickAddPrice.value = '';
+  quickAddCategory = '';
+  quickAddDuplicateFromServer = '';
+  renderQuickAddCategories();
+  productQuickAdd.hidden = false;
+  updateQuickAddState();
+  productQuickAdd.scrollIntoView({ block: 'nearest' });
+  (prefill ? quickAddCategories.querySelector('button') : quickAddName).focus({ preventScroll: true });
+}
+
+function closeProductQuickAdd() {
+  productQuickAdd.hidden = true;
+  quickAddDuplicateFromServer = '';
+  quickAddSimilar.replaceChildren();
+}
+
+quickAddName.addEventListener('input', () => { quickAddDuplicateFromServer = ''; updateQuickAddState(); });
+quickAddPrice.addEventListener('input', updateQuickAddState);
+document.querySelector('#quickAddCancel').addEventListener('click', () => { closeProductQuickAdd(); saleProductSearch.focus(); });
+quickAddSubmit.addEventListener('click', async () => {
+  if (quickAddSubmit.disabled) return;
+  const name = quickAddName.value.trim();
+  const price = Number(quickAddPrice.value);
+  const release = lockSubmission('#productQuickAdd', quickAddSubmit, '등록 중…');
+  let created = null;
+  try {
+    const response = await fetch(`${config.supabaseUrl}/rest/v1/rpc/rpc_create_product`, {
+      method: 'POST',
+      headers: { apikey: config.supabasePublishableKey, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_name: name, p_category: quickAddCategory, p_price: price })
+    });
+    if (!response.ok) {
+      let body = null;
+      try { body = await response.json(); } catch { body = null; }
+      if (response.status === 409 || body?.code === '23505') { quickAddDuplicateFromServer = normalizeProductName(name); throw new Error('DUPLICATE'); }
+      throw new Error([401, 403].includes(response.status) ? '상품을 등록할 권한이 없습니다. 로그인 상태를 확인해 주세요.' : '상품을 등록하지 못했습니다. 잠시 뒤 다시 눌러 주세요.');
+    }
+    const newId = Number(await response.json());
+    try { await refreshProductsAfterSale(); } catch { /* 아래에서 안내 */ }
+    created = products.find((product) => Number(product.id) === newId) || products.find((product) => normalizeProductName(product.name) === normalizeProductName(name)) || null;
+    if (!created) throw new Error('상품은 등록되었습니다. 상품 검색에서 이름을 다시 찾아 주세요.');
+  } catch (error) {
+    release();
+    updateQuickAddState();
+    if (error.message === 'DUPLICATE') quickAddMessage.textContent = '';
+    else quickAddMessage.textContent = error instanceof TypeError ? '연결이 끊겼습니다. 인터넷을 확인하고 다시 눌러 주세요.' : error.message;
+    return;
+  }
+  release();
+  closeProductQuickAdd();
+  selectSaleProduct(created);
+  document.querySelector('#saleMessage').textContent = `새 상품 "${created.name}"을(를) 등록했습니다. 수량을 확인하고 판매 목록에 담으세요.`;
+});
+
 function closeSalePetSuggestions() {
   activeSalePetSuggestionIndex = -1;
   salePetSuggestions.hidden = true;
@@ -1566,8 +1664,174 @@ function closeSalePetSuggestions() {
 function selectSalePet(label) {
   salePetSearch.value = label;
   closeSalePetSuggestions();
-  updateSalePetHistory();
+  syncSalePetTarget();
 }
+
+// ---------- 고객·반려동물 화면의 "오늘 판매" 구역 ----------
+const petSalePanel = document.querySelector('#petSalePanel');
+const petSaleTarget = document.querySelector('#petSaleTarget');
+const petSaleNoPetButton = document.querySelector('#petSaleNoPetButton');
+const salePetField = document.querySelector('.sale-pet-field');
+const saleCustomer = document.querySelector('#saleCustomer');
+let salePanelMode = null; // 'pet'(반려동물 상세에서) | 'nopet'(반려동물 없이 판매) | null(닫힘)
+
+// 판매 대상 반려동물을 지정(label이 비면 해제). 표시·구매 이력·동의 칸은 기존 함수가 갱신한다.
+function applySalePet(label) {
+  salePetSearch.value = label;
+  closeSalePetSuggestions();
+  syncSalePetTarget();
+  renderSalePanelTarget();
+}
+
+function renderSalePanelTarget() {
+  if (!petSalePanel) return;
+  const label = salePetSearch.value.trim();
+  const petId = label ? salePetDirectory.get(label) : null;
+  petSaleTarget.textContent = salePanelMode === 'nopet' ? '반려동물 없이 판매합니다.' : petId ? `판매 대상: ${label}` : '판매 대상 반려동물을 고르거나, 없으면 비워 두세요.';
+  salePetField.hidden = salePanelMode === 'nopet';
+}
+
+// 손님 이름·전화 칸은 판매 대상 반려동물이 없을 때만 보인다.
+function refreshSaleCustomerVisibility() {
+  if (!saleCustomer) return;
+  const label = salePetSearch.value.trim();
+  const hasPet = Boolean(label && salePetDirectory.get(label));
+  const show = salePanelMode !== null && !hasPet;
+  saleCustomer.hidden = !show;
+  if (!show) resetSaleCustomer();
+}
+
+// 담은 상품 이름으로 진료기록을 자동으로 채운다(직접 고친 뒤에는 건드리지 않는다).
+function syncSaleVisitAuto() {
+  if (!saleVisitRecord || saleVisitManual) return;
+  saleVisitRecord.value = salePanelMode === 'pet' ? [...new Set(saleItems.map((item) => item.name))].join(', ').slice(0, 200) : '';
+}
+
+function resetSaleVisit() {
+  saleVisitManual = false;
+  saleVisitRecord.value = ''; saleVisitDetail.value = '';
+  saleVisitRetry.hidden = true; saleVisitRetryDate = null;
+}
+
+function showSalePanel(mode) {
+  salePanelMode = mode;
+  petSalePanel.hidden = false;
+  saleVisitBox.hidden = mode !== 'pet';
+  document.querySelector('#submitSale').textContent = mode === 'pet' ? '저장하기' : '판매 등록';
+  if (mode !== 'pet') { saleVisitPetId = null; resetSaleVisit(); }
+  renderSalePanelTarget();
+  refreshSaleCustomerVisibility();
+  renderSale();
+}
+
+function closeSalePanel() {
+  salePanelMode = null;
+  petSalePanel.hidden = true;
+  saleVisitBox.hidden = true;
+  saleVisitPetId = null; resetSaleVisit();
+  document.querySelector('#submitSale').textContent = '판매 등록';
+  applySalePet('');
+  refreshSaleCustomerVisibility();
+  renderSale();
+}
+
+async function openSalePanelForPet(petId, detail) {
+  if (!salePetDirectory.size) await loadSalePetOptions();
+  let label = [...salePetDirectory].find(([, id]) => id === petId)?.[0];
+  if (!label) {
+    // 방금 등록한 아이처럼 목록에 아직 없으면 상세 정보로 이름표를 만든다.
+    const base = `${detail.pet_name} (${detail.owner_name || '보호자미상'})`;
+    label = salePetDirectory.has(base) ? `${base} #${petId}` : base;
+    salePetDirectory.set(label, petId);
+  }
+  if (petId !== selectedPetId) return; // 기다리는 사이 다른 아이로 바뀌었으면 이전 요청은 버린다
+  if (saleVisitPetId !== petId) { saleVisitPetId = petId; resetSaleVisit(); } // 다른 아이로 바뀌면 진료기록 칸을 비운다
+  showSalePanel('pet');
+  applySalePet(label);
+}
+
+function openSalePanelNoPet() {
+  petDetailRequestVersion += 1;
+  selectedPetId = null;
+  petDetailPanel.hidden = true;
+  petSearchMessage.textContent = '';
+  showSalePanel('nopet');
+  applySalePet('');
+  petSalePanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  saleProductSearch.focus({ preventScroll: true });
+}
+
+// ---------- 손님 이름·전화(선택): 기존 보호자 찾기는 반려동물 등록 창과 같은 함수를 쓴다 ----------
+const saleCustomerName = document.querySelector('#saleCustomerName');
+const saleCustomerPhone = document.querySelector('#saleCustomerPhone');
+const saleCustomerMatches = document.querySelector('#saleCustomerMatches');
+const saleCustomerPicked = document.querySelector('#saleCustomerPicked');
+let saleCustomerOwner = null; // 목록에서 고른 기존 보호자 { id, name }
+
+function renderSaleCustomerHints() {
+  saleCustomerMatches.replaceChildren(); saleCustomerMatches.hidden = true;
+  saleCustomerPicked.replaceChildren(); saleCustomerPicked.hidden = Boolean(!saleCustomerOwner);
+  saleCustomerName.readOnly = Boolean(saleCustomerOwner);
+  saleCustomerPhone.closest('div').hidden = Boolean(saleCustomerOwner);
+  if (saleCustomerOwner) {
+    const owner = ownerDirectory ? ownerDirectory.find((item) => item.id === saleCustomerOwner.id) : null;
+    const text = document.createElement('span');
+    text.textContent = `✓ ${saleCustomerOwner.name} 손님으로 기록합니다${owner ? ` (${PetReg.ownerSummary(owner)})` : ''}`;
+    const change = document.createElement('button'); change.type = 'button'; change.className = 'pet-owner-change'; change.textContent = '다른 손님으로 바꾸기';
+    change.addEventListener('click', () => { saleCustomerOwner = null; renderSaleCustomerHints(); saleCustomerName.focus(); });
+    saleCustomerPicked.append(text, change);
+    return;
+  }
+  if (!ownerDirectory) return;
+  const matches = PetReg.findOwners(ownerDirectory, saleCustomerName.value, saleCustomerPhone.value);
+  if (!matches.length) return;
+  const title = document.createElement('p');
+  title.className = 'pet-owner-matches-title';
+  title.textContent = matches.some((owner) => owner.exactName) ? '같은 이름의 손님이 이미 있습니다. 같은 분이면 눌러서 고르세요.' : '비슷한 이름의 손님이 있습니다. 같은 분이면 눌러서 고르세요.';
+  saleCustomerMatches.append(title);
+  matches.forEach((owner) => {
+    const card = document.createElement('button');
+    card.type = 'button'; card.className = 'pet-owner-card';
+    const name = document.createElement('b'); name.textContent = owner.name;
+    const info = document.createElement('span'); info.textContent = PetReg.ownerSummary(owner);
+    const action = document.createElement('em'); action.textContent = owner.samePhone ? '전화번호가 같습니다 · 이 손님으로 고르기' : '이 손님으로 고르기';
+    card.append(name, info, action);
+    card.addEventListener('click', () => { saleCustomerOwner = { id: owner.id, name: owner.name }; saleCustomerName.value = owner.name; saleCustomerPhone.value = ''; renderSaleCustomerHints(); });
+    saleCustomerMatches.append(card);
+  });
+  saleCustomerMatches.hidden = false;
+}
+
+function resetSaleCustomer() {
+  saleCustomerOwner = null;
+  saleCustomerName.value = ''; saleCustomerPhone.value = '';
+  saleCustomer.open = false;
+  renderSaleCustomerHints();
+}
+
+// 판매 저장 직전에 입력값을 모아 둔다. 칸이 안 보이거나 비어 있으면 null.
+function collectSaleCustomer() {
+  if (saleCustomer.hidden) return null;
+  if (saleCustomerOwner) return { p_owner_id: saleCustomerOwner.id };
+  const name = saleCustomerName.value.trim();
+  if (!name) return null;
+  const phone = saleCustomerPhone.value.trim();
+  return { p_owner_name: name, p_phone: phone || null };
+}
+
+async function attachSaleCustomer(saleId, customer) {
+  try {
+    const response = await api('rpc/rpc_attach_sale_customer', { method: 'POST', body: JSON.stringify({ p_sale_id: saleId, p_owner_id: null, p_owner_name: null, p_phone: null, ...customer }) });
+    if (!response.ok) return false;
+    ownerDirectory = null;
+    return true;
+  } catch { return false; }
+}
+
+saleCustomer.addEventListener('toggle', () => { if (saleCustomer.open && !ownerDirectory) loadOwnerDirectory().then(renderSaleCustomerHints).catch(() => {}); });
+[saleCustomerName, saleCustomerPhone].forEach((input) => input.addEventListener('input', renderSaleCustomerHints));
+petSaleNoPetButton.addEventListener('click', openSalePanelNoPet);
+document.querySelector('#petSaleClose').addEventListener('click', closeSalePanel);
 
 function renderSalePetSuggestions(keyword = '') {
   const labels = [...salePetDirectory.keys()].sort((a, b) => a.localeCompare(b, 'ko'));
@@ -2865,7 +3129,8 @@ function renderSale() {
     removeCell.append(removeButton); row.append(removeCell); return row;
   }));
   document.querySelector('#saleTableWrap').hidden = saleItems.length === 0;
-  document.querySelector('#saleFooter').hidden = saleItems.length === 0;
+  document.querySelector('#saleFooter').hidden = saleItems.length === 0 && salePanelMode !== 'pet'; // 반려동물 모드에서는 진료기록만 저장할 수 있게 항상 보인다
+  syncSaleVisitAuto();
   if (saleAdPanel) saleAdPanel.hidden = saleItems.length === 0;
   document.querySelector('#saleTotal').textContent = `합계 ${total.toLocaleString('ko-KR')}원`;
   renderSaleDue();
@@ -3117,6 +3382,7 @@ saleConsentCheck.addEventListener('change', async () => {
 saleDate.addEventListener('change', renderSaleDue);
 
 function prepareSales() {
+  closeProductQuickAdd();
   saleProductSearch.disabled = false;
   saleProductMicButton.disabled = !saleProductRecognition;
   saleProductValue.value = '';
@@ -3143,6 +3409,7 @@ function preparePetSearch() {
   petSearchHint.hidden = true;
   petSearchMessage.textContent = '';
   newPetToggle.disabled = false;
+  petSaleNoPetButton.disabled = false;
   petShowAllButton.disabled = false;
   petShowAllButton.hidden = false;
 }
@@ -3202,6 +3469,7 @@ async function searchPets(name) {
   petDetailRequestVersion += 1;
   selectedPetId = null;
   petDetailPanel.hidden = true;
+  if (salePanelMode === 'pet' && saleItems.length === 0) closeSalePanel();
   const query = name.trim();
   if (!query) { petSearchMessage.textContent = '이름을 입력하거나 말해 주세요.'; return; }
   petSearchMessage.textContent = '검색 중...';
@@ -3248,6 +3516,8 @@ async function showPetDetail(petId) {
     if (requestVersion !== petDetailRequestVersion) return;
     purchases.sort((a, b) => (b.sales?.sold_at || '').localeCompare(a.sales?.sold_at || ''));
     renderPetDetail(detail, visits, purchases);
+    openSalePanelForPet(petId, detail);
+    loadPetOwnerPurchases(petId);
     const unavailable = [];
     if (!purchaseResponse.ok) {
       petPurchaseEmpty.textContent = '구매 이력을 불러오지 못했습니다. 반려동물을 다시 선택해 확인해 주세요.';
@@ -3386,12 +3656,11 @@ function renderPetDetail(detail, visits, purchases = []) {
   }));
   petTimelineEmpty.textContent = '진료 기록이 없습니다.';
   renderPetTimeline(visits, detail.notes);
-  petVisitDate.value = getLocalDate();
-  petVisitRecord.value = '';
-  petVisitDetail.value = '';
-  petVisitFormMessage.textContent = '';
-  petPurchaseEmpty.textContent = '구매 이력이 없습니다. (과거 판매 데이터는 반려동물과 연결돼 있지 않습니다)';
+  renderPetPurchases(purchases);
+}
 
+function renderPetPurchases(purchases) {
+  petPurchaseEmpty.textContent = '구매 이력이 없습니다. (과거 판매 데이터는 반려동물과 연결돼 있지 않습니다)';
   if (!purchases.length) {
     petPurchaseRows.replaceChildren();
     petPurchaseEmpty.hidden = false;
@@ -3405,6 +3674,45 @@ function renderPetDetail(detail, visits, purchases = []) {
       return tr;
     }));
   }
+}
+
+// 반려동물 구매 이력을 다시 읽는다(판매 저장 직후 갱신용). 실패하면 화면의 기존 내용을 그대로 둔다.
+async function refreshPetPurchases(petId) {
+  try {
+    const rows = await apiAll(`sale_items?select=quantity,amount,products(name),sales(sold_at)&pet_id=eq.${petId}`);
+    if (petId !== selectedPetId) return;
+    rows.sort((a, b) => (b.sales?.sold_at || '').localeCompare(a.sales?.sold_at || ''));
+    renderPetPurchases(rows);
+  } catch { /* 이력 새로고침 실패는 판매 결과에 영향이 없다 */ }
+}
+
+// 보호자가 반려동물 없이 산 내역(판매 저장 때 손님으로 연결한 것). 없거나 읽지 못하면 구역을 숨긴다.
+const petOwnerPurchaseSection = document.querySelector('#petOwnerPurchaseSection');
+const petOwnerPurchaseRows = document.querySelector('#petOwnerPurchaseRows');
+let petOwnerPurchaseVersion = 0;
+async function loadPetOwnerPurchases(petId) {
+  const version = ++petOwnerPurchaseVersion;
+  petOwnerPurchaseSection.hidden = true;
+  petOwnerPurchaseRows.replaceChildren();
+  try {
+    const directory = await loadOwnerDirectory();
+    const owner = directory.find((item) => item.pets.some((pet) => pet.id === petId));
+    if (!owner) return;
+    const links = await apiAll(`sale_customers?select=sales(sold_at,sale_items(quantity,amount,products(name)))&owner_id=eq.${owner.id}`);
+    if (version !== petOwnerPurchaseVersion || petId !== selectedPetId) return;
+    const rows = [];
+    links.forEach((link) => (link.sales?.sale_items || []).forEach((item) => rows.push({ sold_at: link.sales.sold_at, ...item })));
+    if (!rows.length) return;
+    rows.sort((a, b) => (b.sold_at || '').localeCompare(a.sold_at || ''));
+    petOwnerPurchaseRows.replaceChildren(...rows.map((row) => {
+      const tr = document.createElement('tr');
+      [row.sold_at?.slice(0, 10) || '—', row.products?.name || '—', row.quantity, `${Math.round(row.amount).toLocaleString('ko-KR')}원`].forEach((value) => {
+        const cell = document.createElement('td'); cell.textContent = value; tr.append(cell);
+      });
+      return tr;
+    }));
+    petOwnerPurchaseSection.hidden = false;
+  } catch { /* 손님 연결 표가 아직 없거나 읽지 못하면 이 구역은 보여 주지 않는다 */ }
 }
 
 // 판매 관리의 상품 선택(초성 검색 + 클릭형 추천 목록)과 똑같은 방식을 입고 관리에도 적용.
@@ -3847,28 +4155,6 @@ petMicButton.addEventListener('click', () => {
   petSearchMessage.textContent = '듣는 중... 반려동물 이름을 말씀해 주세요.';
   try { petRecognition.start(); } catch { petMicButton.classList.remove('listening'); }
 });
-petVisitForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  if (!selectedPetId) return;
-  const record = petVisitRecord.value.trim();
-  if (!record) { petVisitRecord.focus(); return; }
-  petVisitFormMessage.textContent = '등록 중...';
-  try {
-    const response = await api('rpc/rpc_add_pet_visit', {
-      method: 'POST',
-      body: JSON.stringify({ p_pet_id: selectedPetId, p_visit_date: petVisitDate.value || null, p_record: record, p_detail: petVisitDetail.value.trim() || null })
-    });
-    if (!response.ok) {
-      const errorBody = await response.json().catch(() => ({}));
-      throw new Error(errorBody.message || '등록에 실패했습니다.');
-    }
-    await showPetDetail(selectedPetId);
-    petVisitFormMessage.textContent = '등록되었습니다.';
-    loadPetVisitSuggestions();
-  } catch (error) {
-    petVisitFormMessage.textContent = error.message;
-  }
-});
 let newPetOrigin = 'pets'; // 'pets' | 'sales' — 등록 완료 후 어디로 이어줄지 구분
 
 // ---- 등록 창: 이미 등록된 보호자·반려동물 보여 주기 ----
@@ -3898,7 +4184,7 @@ function openExistingPet(petId) {
   newPetDialog.close();
   if (newPetOrigin === 'sales') {
     const entry = [...salePetDirectory].find(([, id]) => id === petId);
-    if (entry) { salePetSearch.value = entry[0]; updateSalePetHistory(); document.querySelector('#saleMessage').textContent = `${entry[0]}을(를) 골랐습니다.`; saleProductSearch.focus(); }
+    if (entry) { applySalePet(entry[0]); document.querySelector('#saleMessage').textContent = `${entry[0]}을(를) 골랐습니다.`; saleProductSearch.focus(); }
   } else {
     showPetDetail(petId);
   }
@@ -3996,7 +4282,7 @@ newPetDialog.addEventListener('close', resetRegistrationState);
 newPetToggle.addEventListener('click', () => openNewPetDialog('pets'));
 salePetNewButton.addEventListener('click', () => openNewPetDialog('sales'));
 salePetSearch.addEventListener('focus', () => renderSalePetSuggestions(salePetSearch.value));
-salePetSearch.addEventListener('input', () => { renderSalePetSuggestions(salePetSearch.value); updateSalePetHistory(); });
+salePetSearch.addEventListener('input', () => { renderSalePetSuggestions(salePetSearch.value); syncSalePetTarget(); });
 salePetSearch.addEventListener('keydown', (event) => {
   if (event.key === 'ArrowDown') { event.preventDefault(); if (salePetSuggestions.hidden) renderSalePetSuggestions(salePetSearch.value); moveSalePetSuggestion(1); }
   if (event.key === 'ArrowUp') { event.preventDefault(); if (salePetSuggestions.hidden) renderSalePetSuggestions(salePetSearch.value); moveSalePetSuggestion(-1); }
@@ -4067,8 +4353,7 @@ newPetForm.addEventListener('submit', async (event) => {
     newPetDialog.close();
     if (newPetOrigin === 'sales') {
       salePetDirectory.set(label, newPetId);
-      salePetSearch.value = label;
-      updateSalePetHistory();
+      applySalePet(label);
       document.querySelector('#saleMessage').textContent = `${label} 등록 완료 — 이 반려동물로 판매를 담을 수 있습니다.`;
       saleProductSearch.focus();
     } else {
@@ -4506,43 +4791,92 @@ async function saveSaleAd(saleId, info) {
 }
 initSaleAd();
 
+saleVisitRecord.addEventListener('input', () => { saleVisitManual = true; }); // 직접 고치거나 지우면 자동 채우기를 멈춘다
+
+// 진료기록 한 건을 저장한다(판매와는 별개). 성공하면 true.
+async function saveSaleVisit(petId, date, record, detail) {
+  try {
+    const response = await api('rpc/rpc_add_pet_visit', {
+      method: 'POST',
+      body: JSON.stringify({ p_pet_id: petId, p_visit_date: date || null, p_record: record, p_detail: detail || null })
+    });
+    return response.ok;
+  } catch { return false; }
+}
+
+// 진료기록 저장 결과를 화면에 반영한다. saleDone이면 판매는 이미 저장된 상태다.
+async function finishSaleVisit(petId, date, record, detail, saleDone) {
+  const message = document.querySelector('#saleMessage');
+  if (await saveSaleVisit(petId, date, record, detail)) {
+    saleVisitPetId = petId; resetSaleVisit();
+    message.textContent = saleDone ? `${message.textContent} 진료기록도 저장했습니다.` : '진료기록이 저장되었습니다.';
+    if (petId === selectedPetId) { await showPetDetail(petId); loadPetVisitSuggestions(); }
+    return;
+  }
+  saleVisitRecord.value = record; saleVisitDetail.value = detail || ''; saleVisitManual = true; // 실패해도 적은 내용은 그대로 둔다
+  saleVisitRetryDate = date;
+  saleVisitRetry.hidden = false;
+  message.textContent = saleDone ? '판매는 저장되었습니다. 진료기록은 저장하지 못했습니다. [진료기록 다시 저장]을 눌러 주세요.' : '진료기록은 저장하지 못했습니다. [진료기록 다시 저장]을 눌러 주세요.';
+}
+
+saleVisitRetry.addEventListener('click', async () => {
+  const record = saleVisitRecord.value.trim();
+  if (!record || !selectedPetId || salePanelMode !== 'pet') return;
+  saleVisitRetry.disabled = true;
+  try { await finishSaleVisit(selectedPetId, saleVisitRetryDate || saleDate.value, record, saleVisitDetail.value.trim(), false); }
+  finally { saleVisitRetry.disabled = false; }
+});
+
 document.querySelector('#submitSale').addEventListener('click', async () => {
   const message = document.querySelector('#saleMessage');
   const button = document.querySelector('#submitSale');
-  if (button.disabled || saleItems.length === 0) return;
+  if (button.disabled) return;
+  const visitPetId = salePanelMode === 'pet' ? selectedPetId : null; // 진료기록은 반려동물을 연 화면에서만 같이 저장한다
+  const visitRecord = visitPetId ? saleVisitRecord.value.trim() : '';
+  const visitDetail = visitPetId ? saleVisitDetail.value.trim() : '';
+  if (saleItems.length === 0 && !visitRecord) { message.textContent = visitPetId ? '판매할 상품을 담거나 진료기록을 적어 주세요.' : '판매할 상품을 목록에 담아 주세요.'; return; }
   if (!saleDate.value || saleDate.value > getLocalDate()) { message.textContent = '판매일은 오늘 또는 이전 날짜를 선택해 주세요.'; saleDate.focus(); return; }
-  const release = lockSubmission('#sales', button, '판매 등록 중…');
+  const visitDate = saleDate.value;
+  const hadSale = saleItems.length > 0;
+  const release = lockSubmission('#petSalePanel', button, hadSale ? '저장 중…' : '진료기록 저장 중…');
   try {
-    const payload = { p_payment_method: document.querySelector('#paymentMethod').value, p_items: saleItems.map((item) => ({ product_id: item.id, quantity: item.quantity, pet_id: item.petId || null, unit_price: item.sale_price })), p_sold_at: saleDate.value };
-    const signature = JSON.stringify({ ...payload, saleDate: saleDate.value });
-    if (lastSaleAttempt?.signature !== signature) lastSaleAttempt = { signature, key: crypto.randomUUID() };
-    payload.p_idempotency_key = lastSaleAttempt.key;
-    const response = await fetch(`${config.supabaseUrl}/rest/v1/rpc/rpc_create_sale`, {
-      method: 'POST',
-      headers: { apikey: config.supabasePublishableKey, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (!response.ok) {
-      throw new Error([401, 403].includes(response.status) ? '로그인 상태와 판매 등록 권한을 확인해 주세요. 판매 목록은 보관했습니다.' : '판매를 등록하지 못했습니다. 재고 수량·판매일·금액을 확인해 주세요. 판매 목록은 보관했습니다.');
+    if (hadSale) {
+      const payload = { p_payment_method: document.querySelector('#paymentMethod').value, p_items: saleItems.map((item) => ({ product_id: item.id, quantity: item.quantity, pet_id: item.petId || null, unit_price: item.sale_price })), p_sold_at: saleDate.value };
+      const signature = JSON.stringify({ ...payload, saleDate: saleDate.value });
+      if (lastSaleAttempt?.signature !== signature) lastSaleAttempt = { signature, key: crypto.randomUUID() };
+      payload.p_idempotency_key = lastSaleAttempt.key;
+      const response = await fetch(`${config.supabaseUrl}/rest/v1/rpc/rpc_create_sale`, {
+        method: 'POST',
+        headers: { apikey: config.supabasePublishableKey, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!response.ok) {
+        throw new Error([401, 403].includes(response.status) ? '로그인 상태와 판매 등록 권한을 확인해 주세요. 판매 목록은 보관했습니다.' : '판매를 등록하지 못했습니다. 재고 수량·판매일·금액을 확인해 주세요. 판매 목록은 보관했습니다.');
+      }
+      const saleId = await response.json();
+      lastSaleAttempt = null;
+      const nextDueJobs = collectSaleNextDue(payload.p_sold_at); // 목록을 비우기 전에 저장할 다음 알림일을 모아 둔다
+      const adInfo = collectSaleAd(); // 광고 유입 정보도 같이 모아 둔다(고른 것이 없으면 null)
+      const customerInfo = collectSaleCustomer(); // 손님 이름·전화(반려동물 없이 판매할 때만, 비면 null)
+      saleItems = []; renderSale(); resetSaleAd();
+      resetSaleCustomer();
+      if (salePanelMode === 'nopet') applySalePet(''); // 반려동물을 고른 화면에서는 같은 아이로 계속 판매할 수 있게 둔다
+      else syncSalePetTarget();
+      if (selectedPetId) { refreshPetPurchases(selectedPetId); loadPetOwnerPurchases(selectedPetId); }
+      try {
+        await Promise.all([refreshProductsAfterSale(), loadDashboard(), prepareSalesHistory(payload.p_sold_at.slice(0, 7)), refreshAnalyticsData()]);
+        message.textContent = `판매가 등록되었습니다. 판매 번호: ${saleId} · 대시보드와 판매 내역에 반영되었습니다.`;
+      } catch {
+        message.textContent = `판매가 등록되었습니다. 판매 번호: ${saleId} · 대시보드는 새로고침 후 확인해 주세요.`;
+      }
+      if (adInfo && !(await saveSaleAd(saleId, adInfo))) message.textContent += ' 광고 유입 정보는 저장하지 못했어요. 판매는 정상 등록됐어요.';
+      if (customerInfo && !(await attachSaleCustomer(saleId, customerInfo))) message.textContent += ' 판매는 저장되었습니다. 손님 연결만 하지 못했습니다.';
+      if (nextDueJobs.length) {
+        const result = await saveSaleNextDue(nextDueJobs, payload.p_sold_at); // 실패해도 판매 결과는 그대로 두고 안내만 덧붙인다
+        if (result.failed) message.textContent += ` 다음 알림일 ${result.failed}건은 저장하지 못했어요. 나중에 다시 확인해 주세요.`;
+      }
     }
-    const saleId = await response.json();
-    lastSaleAttempt = null;
-    const nextDueJobs = collectSaleNextDue(payload.p_sold_at); // 목록을 비우기 전에 저장할 다음 알림일을 모아 둔다
-    const adInfo = collectSaleAd(); // 광고 유입 정보도 같이 모아 둔다(고른 것이 없으면 null)
-    saleItems = []; renderSale(); resetSaleAd();
-    salePetSearch.value = ''; salePetId.value = '';
-    updateSalePetHistory();
-    try {
-      await Promise.all([refreshProductsAfterSale(), loadDashboard(), prepareSalesHistory(payload.p_sold_at.slice(0, 7)), refreshAnalyticsData()]);
-      message.textContent = `판매가 등록되었습니다. 판매 번호: ${saleId} · 대시보드와 판매 내역에 반영되었습니다.`;
-    } catch {
-      message.textContent = `판매가 등록되었습니다. 판매 번호: ${saleId} · 대시보드는 새로고침 후 확인해 주세요.`;
-    }
-    if (adInfo && !(await saveSaleAd(saleId, adInfo))) message.textContent += ' 광고 유입 정보는 저장하지 못했어요. 판매는 정상 등록됐어요.';
-    if (nextDueJobs.length) {
-      const result = await saveSaleNextDue(nextDueJobs, payload.p_sold_at); // 실패해도 판매 결과는 그대로 두고 안내만 덧붙인다
-      if (result.failed) message.textContent += ` 다음 알림일 ${result.failed}건은 저장하지 못했어요. 나중에 다시 확인해 주세요.`;
-    }
+    if (visitRecord) await finishSaleVisit(visitPetId, visitDate, visitRecord, visitDetail, hadSale);
   } catch (error) { message.textContent = error instanceof TypeError ? '연결이 끊겨 판매 결과를 확인하지 못했습니다. 이 화면을 새로고침하지 말고 같은 목록으로 다시 등록해 주세요.' : error.message; }
   finally { release(); }
 });

@@ -785,3 +785,67 @@ html[data-theme="dark"] .pet-dup-row{border-top-color:#4a3d1c}
 html[data-theme="dark"] .pet-owner-card,html[data-theme="dark"] .pet-owner-change,html[data-theme="dark"] .pet-dup-open{background:#172235}
 @media(max-width:560px){.pet-owner-picked{display:grid}.pet-owner-change,.pet-dup-open{width:100%}}
 .pet-owner-matches[hidden],.pet-owner-picked[hidden],.pet-dup-notice[hidden]{display:none!important}
+/* 고객·반려동물 화면에서 판매하기 */
+.sale-moved-guide{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:16px 0 8px;padding:18px 22px;border:1px solid #cfe0fb;border-radius:12px;background:var(--blue-soft)}
+.sale-moved-guide p{margin:0;font-size:15px;line-height:1.6;color:var(--ink)}
+.sale-go-pets{flex:none;height:48px;padding:0 22px;font-size:15px;font-weight:800;white-space:nowrap}
+html[data-theme="dark"] .sale-moved-guide,html[data-theme="dark"] .pet-sale-banner{background:#1d345d;border-color:#2d4a86}
+.pet-sale-banner{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:0 0 20px;padding:18px 22px;border:1px solid #cfe0fb;border-radius:12px;background:var(--blue-soft)}
+.pet-sale-banner strong{display:block;font-size:16px;color:var(--ink)}
+.pet-sale-banner p{margin:4px 0 0;color:var(--muted);font-size:13px}
+.pet-sale-cta{flex:none;height:48px;padding:0 22px;font-size:15px;font-weight:800;white-space:nowrap}
+.pet-sale-cta:disabled{background:#d7dee9;color:#67748a}
+.pet-sale-panel{margin:0 0 24px;padding:18px 20px;border:2px solid var(--blue);border-radius:12px;background:var(--white)}
+.pet-sale-panel[hidden],.sale-customer[hidden],.pet-sale-panel .sale-pet-field[hidden]{display:none!important}
+.pet-sale-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.pet-sale-head h3{margin:0;font-size:22px}
+.pet-sale-target{margin:6px 0 0;font-size:16px;font-weight:800;color:var(--blue)}
+.pet-sale-close{flex:none;min-height:44px;padding:0 18px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);font:inherit;font-size:15px;font-weight:700;cursor:pointer}
+.pet-sale-panel .sale-toolbar{margin-top:14px}
+.sale-customer{margin-top:4px;margin-bottom:12px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.sale-customer>summary{cursor:pointer;font-size:16px;font-weight:800;min-height:32px}
+.sale-customer>summary span{color:var(--muted);font-size:14px;font-weight:600}
+.sale-customer-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:8px}
+.sale-customer-fields label{display:block;margin:0 0 4px;font-size:15px;font-weight:700}
+.sale-customer-fields input{width:100%;min-height:46px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--white);color:var(--ink);font:inherit;font-size:16px;box-sizing:border-box}
+.sale-customer .pet-owner-matches,.sale-customer .pet-owner-picked{margin-top:12px}
+.sale-customer .pet-owner-picked{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+html[data-theme="dark"] .pet-sale-panel{background:#101a2b}
+@media(max-width:640px){.sale-moved-guide,.pet-sale-banner{flex-direction:column;align-items:stretch;text-align:center}.sale-go-pets,.pet-sale-cta{width:100%;white-space:normal}.sale-customer-fields{grid-template-columns:1fr}.pet-sale-panel{padding:14px 12px}}
+.visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.pet-find-banner{margin:0 0 20px;padding:18px 22px;border:1px solid #cfe0fb;border-radius:12px;background:var(--blue-soft)}
+.pet-find-head strong{display:block;font-size:16px;color:var(--ink)}
+.pet-find-head p{margin:4px 0 12px;color:var(--muted);font-size:13px}
+.pet-find-banner .pet-search-toolbar{margin:0;padding:0;border:0;background:transparent}
+html[data-theme="dark"] .pet-find-banner{background:#1d345d;border-color:#2d4a86}
+@media(max-width:640px){.pet-find-banner{padding:16px 14px}.pet-find-head{text-align:center}}
+.pet-find-banner .pet-search-toolbar{display:flex;align-items:flex-end;gap:9px;max-width:none}
+.pet-find-banner .pet-search-field{flex:1 1 auto;min-width:0}
+.pet-find-banner .pet-search-field input{width:100%}
+.pet-find-banner .pet-search-toolbar .login-button{flex:none}
+@media(max-width:560px){.pet-find-banner .pet-search-toolbar{flex-wrap:wrap}.pet-find-banner .pet-search-field{flex:1 1 100%}.pet-find-banner .pet-search-toolbar .login-button:not(.icon-button){flex:1 1 40%}}
+
+/* 판매 중 새 상품 등록 */
+.quick-add-open{display:block;width:100%;min-height:52px;margin-top:8px;padding:12px 16px;border:2px dashed var(--blue);border-radius:10px;background:var(--blue-soft);color:var(--blue);font:inherit;font-size:17px;font-weight:800;cursor:pointer;text-align:center}
+.quick-add-open:hover{background:var(--blue);color:#fff}
+.product-quick-add{display:grid;gap:8px;margin-top:12px;padding:16px;border:2px solid var(--blue);border-radius:12px;background:var(--white);min-width:0}
+.product-quick-add[hidden]{display:none}
+.product-quick-add h4{margin:0;font-size:18px}
+.product-quick-add input{width:100%;min-width:0;box-sizing:border-box}
+.product-quick-add .quick-add-label{font-weight:700}
+.product-quick-add .msg-choices .msg-choice{flex:1 1 90px;min-height:52px;font-size:17px;text-align:center}
+.quick-add-note{margin:0;font-weight:700;color:var(--ink)}
+.quick-add-similar{display:grid;gap:6px}
+.quick-add-similar:empty{display:none}
+.quick-add-actions{display:flex;flex-wrap:wrap;gap:10px}
+.quick-add-actions .login-button{flex:2 1 160px;min-height:52px;font-size:17px}
+.quick-add-actions .msg-choice{flex:1 1 90px;min-height:52px;text-align:center}
+.sale-visit{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.sale-visit[hidden],.sale-visit-retry[hidden]{display:none!important}
+.sale-visit h4{margin:0 0 8px;font-size:16px}
+.sale-visit h4 span,.sale-visit label span{color:var(--muted);font-size:14px;font-weight:600}
+.sale-visit-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.sale-visit-fields label{display:block;margin:0 0 4px;font-size:15px;font-weight:700}
+.sale-visit-fields input{width:100%;min-height:46px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--white);color:var(--ink);font:inherit;font-size:16px;box-sizing:border-box}
+.sale-visit-retry{margin-top:10px;min-height:44px;font-size:15px}
+@media(max-width:640px){.sale-visit-fields{grid-template-columns:1fr}.sale-visit-retry{width:100%}}
