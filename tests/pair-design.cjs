@@ -39,12 +39,12 @@ async function runPairDesignReview() {
       await page.locator('#loginForm button[type=submit]').click();
       await page.waitForFunction(() => document.querySelector('#loginButton').textContent === '로그아웃');
     } catch { throw new Error('Design review login failed (credentials omitted).'); }
-    await page.locator('.sidebar [data-view=sales]').click();
+    await page.locator('.sidebar [data-view=pets]').click();
     for (const width of [1440, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       for (const theme of ['light', 'dark']) {
         await page.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
-        await page.locator('#salePetNewButton').click();
+        await page.evaluate(() => openNewPetDialog('sales'));
         await page.evaluate(() => { document.querySelector('#newPetForm').reset(); document.querySelector('.pet-optional-details').open = false; });
         assert.equal(await page.locator('#newOwnerPhone').isVisible(), false);
         assert.equal(await page.locator('#newPetSpecies').isVisible(), true, 'Species must remain visible');
@@ -78,7 +78,7 @@ async function runPairDesignReview() {
       }
     }
     await page.setViewportSize({ width: 390, height: 900 });
-    await page.locator('#salePetNewButton').click();
+    await page.evaluate(() => openNewPetDialog('sales'));
     await page.evaluate(() => { document.querySelector('#newPetForm').reset(); document.querySelector('.pet-optional-details').open = false; });
     await page.locator('#newPetForm button[type=submit]').click();
     assert.equal(submissions.length, 0, 'Empty names must fail native validation');

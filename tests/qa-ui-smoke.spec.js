@@ -25,10 +25,11 @@ test('판매 상품을 마이크로 말하면 추천 목록을 보여 준다', a
     window.SpeechRecognition = FakeSpeechRecognition;
   });
   await page.goto('/');
-  await page.locator('[data-view="sales"]').click();
+  await page.locator('[data-view="pets"]').click();
   await page.evaluate(() => {
     products = [{ id: 'qa-product', code: 'QA-001', name: '검수 상품', sale_price: 12000, product_stock: [{ quantity: 3 }] }];
     prepareSales();
+    showSalePanel('nopet'); // 판매 입력은 고객·반려동물 화면의 "오늘 판매" 구역에 있다
   });
 
   await expect(page.locator('#saleProductMicButton')).toBeEnabled();

@@ -64,7 +64,8 @@ async function runAudit() {
         assert.ok(await page.locator('#legacySalesSearch').isEnabled());
         report.push({ role, legacyAssertions: '6 filtered totals, empty state, month selection, forecast scope passed' });
       }
-      await page.locator('.sidebar [data-view="sales"]').click();
+      await page.locator('.sidebar [data-view="pets"]').click();
+      await page.locator('#petSaleNoPetButton').click();
       await page.locator('#saleProductSearch').fill('ㅂ');
       await page.locator('#saleProductSuggestions .product-suggestion').first().click();
       assert.equal(await page.locator('#saleQuantity').evaluate(e => e === document.activeElement), true);
@@ -72,6 +73,7 @@ async function runAudit() {
       await page.locator('#salePrice').fill('12345');
       await page.locator('#addSaleItem').click();
       assert.ok((await page.locator('#saleRows').textContent()).includes('24,690'));
+      await page.locator('.sidebar [data-view="sales"]').click();
       await page.locator('[data-history-view="product"]').click();
       assert.ok(await page.locator('#salesHistoryBody').isVisible());
       await page.locator('[data-history-view="daily"]').click();

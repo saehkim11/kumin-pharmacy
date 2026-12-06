@@ -85,7 +85,8 @@ async function runAnalyticsComplaints() {
     assert.equal(await page.evaluate(() => new Set(analyticsSales.map(row => row.id)).size === analyticsSales.length), true, 'Source IDs must not collide');
     await page.locator('#analyticsSource').selectOption('registered');
     assert.equal(await page.locator('#analytics .analysis-kpis strong').first().textContent(), '400원');
-    await page.locator('.sidebar [data-view=sales]').click();
+    await page.locator('.sidebar [data-view=pets]').click();
+    await page.locator('#petSaleNoPetButton').click();
     await page.locator('#saleProductSearch').fill('ㅂ'); await page.locator('#saleProductSuggestions .product-suggestion').first().click();
     await page.locator('#salePrice').fill('2000'); await page.locator('#addSaleItem').click(); await page.locator('#submitSale').click();
     await page.waitForFunction(() => !document.querySelector('#submitSale').disabled);
