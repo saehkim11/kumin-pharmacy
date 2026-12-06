@@ -603,10 +603,13 @@
       <form class="pet-new-form" id="newPetForm">
         <p class="pet-registration-hint">이름 두 개를 입력하고 종류를 확인하면 등록할 수 있습니다.</p>
         <div class="pet-basic-fields">
-        <div><label for="newOwnerName">보호자 이름</label><input id="newOwnerName" type="text" maxlength="40" required /></div>
-        <div><label for="newPetName">반려동물 이름</label><input id="newPetName" type="text" maxlength="40" required /></div>
+        <div class="pet-owner-field"><label for="newOwnerName">보호자 이름</label><input id="newOwnerName" type="text" maxlength="40" autocomplete="off" required /></div>
+        <div class="pet-name-field"><label for="newPetName">반려동물 이름</label><input id="newPetName" type="text" maxlength="40" autocomplete="off" required /></div>
         <div><label for="newPetSpecies">종류</label><select id="newPetSpecies"><option value="dog">강아지</option><option value="cat">고양이</option><option value="unknown">기타</option></select></div>
         </div>
+        <div class="pet-owner-matches" id="newOwnerMatches" hidden></div>
+        <div class="pet-owner-picked" id="newOwnerPicked" role="status" hidden></div>
+        <div class="pet-dup-notice" id="newPetDupNotice" role="status" hidden></div>
         <details class="pet-optional-details">
           <summary>추가 정보 입력 <span>(선택)</span></summary>
           <div class="pet-extra-fields">
@@ -628,7 +631,8 @@
     <script src="messaging-core.js?v=20261129a"></script>
     <script src="ad-core.js?v=20261206google"></script>
     <script src="ad-api.js?v=20261202google"></script>
-    <script src="app.js?v=20261129a"></script>
+    <script src="pet-registration-core.js?v=20261206a"></script>
+    <script src="app.js?v=20261206a"></script>
     <script src="ad-google-view.js?v=20261206google"></script>
     <script src="ad-view.js?v=20261206google"></script>
   </body>

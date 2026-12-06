@@ -3871,12 +3871,128 @@ petVisitForm.addEventListener('submit', async (event) => {
 });
 let newPetOrigin = 'pets'; // 'pets' | 'sales' — 등록 완료 후 어디로 이어줄지 구분
 
+// ---- 등록 창: 이미 등록된 보호자·반려동물 보여 주기 ----
+const PetReg = window.PetRegistrationCore;
+const newOwnerNameInput = document.querySelector('#newOwnerName');
+const newOwnerPhoneInput = document.querySelector('#newOwnerPhone');
+const newPetNameInput = document.querySelector('#newPetName');
+const newOwnerMatches = document.querySelector('#newOwnerMatches');
+const newOwnerPicked = document.querySelector('#newOwnerPicked');
+const newPetDupNotice = document.querySelector('#newPetDupNotice');
+let ownerDirectory = null; // [{ id, name, phone, pets: [{ id, name, species }] }]
+let ownerDirectoryRequest = null;
+let pickedOwner = null; // 목록에서 고른 기존 보호자 { id, name }
+let ownerChoiceAcknowledged = false; // 같은 이름의 보호자가 있어도 "다른 분"이라고 한 번 더 눌렀는지
+
+function loadOwnerDirectory() {
+  if (ownerDirectory) return Promise.resolve(ownerDirectory);
+  if (!ownerDirectoryRequest) {
+    ownerDirectoryRequest = apiAll('owners?select=id,name,phone,pets(id,name,species,last_visit_on)&order=name.asc')
+      .then((rows) => { ownerDirectory = rows.map((owner) => ({ id: owner.id, name: owner.name, phone: owner.phone, pets: Array.isArray(owner.pets) ? owner.pets : [] })); return ownerDirectory; })
+      .finally(() => { ownerDirectoryRequest = null; });
+  }
+  return ownerDirectoryRequest;
+}
+
+function openExistingPet(petId) {
+  newPetDialog.close();
+  if (newPetOrigin === 'sales') {
+    const entry = [...salePetDirectory].find(([, id]) => id === petId);
+    if (entry) { salePetSearch.value = entry[0]; updateSalePetHistory(); document.querySelector('#saleMessage').textContent = `${entry[0]}을(를) 골랐습니다.`; saleProductSearch.focus(); }
+  } else {
+    showPetDetail(petId);
+  }
+}
+
+function renderRegistrationHints() {
+  newOwnerMatches.replaceChildren(); newOwnerMatches.hidden = true;
+  newPetDupNotice.replaceChildren(); newPetDupNotice.hidden = true;
+  const submit = newPetForm.querySelector('button[type=submit]');
+  submit.disabled = false;
+  newOwnerPhoneInput.closest('div').hidden = Boolean(pickedOwner);
+  if (!ownerDirectory) return;
+  const ownerName = newOwnerNameInput.value;
+  if (!pickedOwner) {
+    const matches = PetReg.findOwners(ownerDirectory, ownerName, newOwnerPhoneInput.value);
+    if (matches.length) {
+      const title = document.createElement('p');
+      title.className = 'pet-owner-matches-title';
+      title.textContent = matches.some((owner) => owner.exactName) ? '같은 이름의 보호자가 이미 등록되어 있습니다. 같은 분이면 눌러서 고르세요.' : '비슷한 이름의 보호자가 있습니다. 같은 분이면 눌러서 고르세요.';
+      newOwnerMatches.append(title);
+      matches.forEach((owner) => {
+        const card = document.createElement('button');
+        card.type = 'button'; card.className = 'pet-owner-card';
+        const name = document.createElement('b'); name.textContent = owner.name;
+        const info = document.createElement('span'); info.textContent = PetReg.ownerSummary(owner);
+        const action = document.createElement('em'); action.textContent = owner.samePhone ? '전화번호가 같습니다 · 이 보호자에게 추가' : '이 보호자에게 추가';
+        card.append(name, info, action);
+        card.addEventListener('click', () => pickOwner(owner));
+        newOwnerMatches.append(card);
+      });
+      newOwnerMatches.hidden = false;
+    }
+  }
+  const dup = PetReg.duplicateCheck(ownerDirectory, { petName: newPetNameInput.value, pickedOwnerId: pickedOwner ? pickedOwner.id : null, ownerName });
+  if (dup.message) {
+    const text = document.createElement('p');
+    text.className = dup.blocked ? 'pet-dup-title is-blocked' : 'pet-dup-title';
+    text.textContent = dup.message;
+    newPetDupNotice.append(text);
+    dup.samePets.slice(0, 4).forEach(({ pet, owner }) => {
+      const row = document.createElement('div'); row.className = 'pet-dup-row';
+      const label = document.createElement('span');
+      label.textContent = `${pet.name} · 보호자 ${owner.name}${owner.phone ? ` · ${PetReg.formatPhone(owner.phone)}` : ''}${pet.last_visit_on ? ` · 마지막 방문 ${pet.last_visit_on}` : ''}`;
+      const open = document.createElement('button'); open.type = 'button'; open.className = 'pet-dup-open';
+      open.textContent = newPetOrigin === 'sales' ? '이 아이로 선택' : '이 아이 보기';
+      open.addEventListener('click', () => openExistingPet(pet.id));
+      row.append(label, open);
+      newPetDupNotice.append(row);
+    });
+    newPetDupNotice.hidden = false;
+  }
+  if (dup.blocked) submit.disabled = true;
+}
+
+function renderPickedOwner() {
+  newOwnerPicked.replaceChildren();
+  newOwnerPicked.hidden = !pickedOwner;
+  newOwnerNameInput.readOnly = Boolean(pickedOwner);
+  if (!pickedOwner) return;
+  const owner = ownerDirectory ? ownerDirectory.find((item) => item.id === pickedOwner.id) : null;
+  const text = document.createElement('span');
+  text.textContent = `✓ ${pickedOwner.name} 보호자에게 새 반려동물을 추가합니다${owner ? ` (${PetReg.ownerSummary(owner)})` : ''}`;
+  const change = document.createElement('button'); change.type = 'button'; change.className = 'pet-owner-change'; change.textContent = '다른 보호자로 바꾸기';
+  change.addEventListener('click', () => { pickedOwner = null; ownerChoiceAcknowledged = false; renderPickedOwner(); renderRegistrationHints(); newOwnerNameInput.focus(); });
+  newOwnerPicked.append(text, change);
+}
+
+function pickOwner(owner) {
+  pickedOwner = { id: owner.id, name: owner.name };
+  ownerChoiceAcknowledged = false;
+  newOwnerNameInput.value = owner.name;
+  newOwnerPhoneInput.value = '';
+  renderPickedOwner();
+  renderRegistrationHints();
+  newPetNameInput.focus();
+}
+
+function resetRegistrationState() {
+  pickedOwner = null;
+  ownerChoiceAcknowledged = false;
+  renderPickedOwner();
+  renderRegistrationHints();
+}
+
 function openNewPetDialog(origin) {
   newPetOrigin = origin;
   newPetFormMessage.textContent = '';
+  resetRegistrationState();
   newPetDialog.showModal();
-  document.querySelector('#newOwnerName').focus();
+  newOwnerNameInput.focus();
+  loadOwnerDirectory().then(renderRegistrationHints).catch(() => { /* 목록을 못 불러와도 등록은 계속 할 수 있다 */ });
 }
+[newOwnerNameInput, newOwnerPhoneInput, newPetNameInput].forEach((input) => input.addEventListener('input', () => { ownerChoiceAcknowledged = false; renderRegistrationHints(); }));
+newPetDialog.addEventListener('close', resetRegistrationState);
 newPetToggle.addEventListener('click', () => openNewPetDialog('pets'));
 salePetNewButton.addEventListener('click', () => openNewPetDialog('sales'));
 salePetSearch.addEventListener('focus', () => renderSalePetSuggestions(salePetSearch.value));
@@ -3903,30 +4019,49 @@ newPetForm.addEventListener('submit', async (event) => {
   const petName = document.querySelector('#newPetName').value.trim();
   if (!ownerName) { document.querySelector('#newOwnerName').focus(); return; }
   if (!petName) { document.querySelector('#newPetName').focus(); return; }
+  // 이미 있는 반려동물이면 새로 만들지 않는다(목록이 안 불러와졌을 때는 서버가 같은 보호자의 같은 이름을 막는다).
+  const registrationCheck = ownerDirectory ? PetReg.duplicateCheck(ownerDirectory, { petName, pickedOwnerId: pickedOwner ? pickedOwner.id : null, ownerName }) : { blocked: false };
+  if (registrationCheck.blocked) { newPetFormMessage.textContent = registrationCheck.message; return; }
+  // 같은 이름의 보호자가 이미 있는데 목록에서 고르지 않았다면 한 번 더 확인한다. 전화번호가 같은 보호자가 있으면 그 보호자로 붙인다.
+  let targetOwnerId = pickedOwner ? pickedOwner.id : null;
+  if (!targetOwnerId && ownerDirectory) {
+    const sameNameOwners = PetReg.findOwners(ownerDirectory, ownerName, newOwnerPhoneInput.value).filter((owner) => owner.exactName);
+    const samePhoneOwner = sameNameOwners.find((owner) => owner.samePhone);
+    if (samePhoneOwner) {
+      targetOwnerId = samePhoneOwner.id;
+      const again = PetReg.duplicateCheck(ownerDirectory, { petName, pickedOwnerId: targetOwnerId, ownerName });
+      if (again.blocked) { newPetFormMessage.textContent = again.message; return; }
+    } else if (sameNameOwners.length && !ownerChoiceAcknowledged) {
+      ownerChoiceAcknowledged = true;
+      newPetFormMessage.textContent = `같은 이름의 보호자가 이미 ${sameNameOwners.length}명 있습니다. 같은 분이면 위 목록에서 눌러 고르세요. 다른 분이 맞으면 등록 버튼을 한 번 더 누르세요.`;
+      return;
+    }
+  }
   newPetFormMessage.textContent = '등록 중...';
   const neuteredValue = document.querySelector('#newPetNeutered').value;
   const weightValue = document.querySelector('#newPetWeight').value;
+  const petFields = {
+    p_species: document.querySelector('#newPetSpecies').value,
+    p_breed: document.querySelector('#newPetBreed').value.trim() || null,
+    p_sex: document.querySelector('#newPetSex').value,
+    p_neutered: neuteredValue === '' ? null : neuteredValue === 'true',
+    p_birth_date: document.querySelector('#newPetBirth').value || null,
+    p_coat_color: document.querySelector('#newPetCoat').value.trim() || null,
+    p_weight_kg: weightValue === '' ? null : Number(weightValue)
+  };
   try {
-    const response = await api('rpc/rpc_create_pet', {
-      method: 'POST',
-      body: JSON.stringify({
-        p_owner_name: ownerName,
-        p_owner_phone: document.querySelector('#newOwnerPhone').value.trim() || null,
-        p_pet_name: petName,
-        p_species: document.querySelector('#newPetSpecies').value,
-        p_breed: document.querySelector('#newPetBreed').value.trim() || null,
-        p_sex: document.querySelector('#newPetSex').value,
-        p_neutered: neuteredValue === '' ? null : neuteredValue === 'true',
-        p_birth_date: document.querySelector('#newPetBirth').value || null,
-        p_coat_color: document.querySelector('#newPetCoat').value.trim() || null,
-        p_weight_kg: weightValue === '' ? null : Number(weightValue)
-      })
-    });
+    const response = targetOwnerId
+      ? await api('rpc/rpc_create_pet_for_owner', { method: 'POST', body: JSON.stringify({ p_owner_id: targetOwnerId, p_pet_name: petName, ...petFields }) })
+      : await api('rpc/rpc_create_pet', { method: 'POST', body: JSON.stringify({ p_owner_name: ownerName, p_owner_phone: newOwnerPhoneInput.value.trim() || null, p_pet_name: petName, ...petFields }) });
     if (!response.ok) {
       const errorBody = await response.json().catch(() => ({}));
-      throw new Error(errorBody.message || '등록에 실패했습니다.');
+      const reason = String(errorBody.message || '');
+      if (/duplicate pet/i.test(reason)) throw new Error(`"${petName}" 이름은 이미 등록되어 있습니다.`);
+      if (/owner not found/i.test(reason)) throw new Error('보호자 정보를 찾지 못했습니다. 창을 닫고 다시 시도해 주세요.');
+      throw new Error(reason || '등록에 실패했습니다.');
     }
     const newPetId = await response.json();
+    ownerDirectory = null; allPetsCache = null; // 새로 생긴 보호자·반려동물이 다음 목록에 보이도록
     const label = `${petName} (${ownerName})`;
     newPetForm.reset();
     newPetDialog.close();
