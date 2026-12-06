@@ -7,7 +7,9 @@
   'use strict';
 
   const REGIONS = ['강동구', '하남시', '구리시', '성남시', '광주시', '남양주시', '양평군'];
-  const DB_REGIONS = [...REGIONS, '기타'];
+  // 당근 광고 설정에 들어 있는 서울 지역. 예전에는 "기타"로 묶었지만 지역명 그대로 저장한다(실험 지역 선택에는 넣지 않는다).
+  const EXTRA_REGIONS = ['송파구', '강남구', '성동구', '중랑구', '광진구', '서초구'];
+  const DB_REGIONS = [...REGIONS, ...EXTRA_REGIONS, '기타'];
   const PLATFORM_LABELS = { naver: '네이버 검색광고', daangn: '당근' };
   const SLOT_LABELS = { all: '전체', morning: '오전(09~12시)', lunch: '점심(12~14시)', afternoon: '오후(14~17시)', evening: '저녁(17~20:30)', weekend: '주말' };
   const MIN_SALES_PER_WINDOW = 5; // 지역 실험: 지역·구간마다 이만큼의 매출 기록이 있어야 계산한다
@@ -196,6 +198,38 @@
     };
   }
 
+  // 변경 기록으로 비교 기간을 나눈다. 바꾼 날은 전후가 섞이므로 어느 구간에도 넣지 않는다.
+  // 비교 시작일까지의 변경은 첫 구간의 "시작할 때 상태"이고, 방금 바꿔 저장된 날이 없는 구간은 days 0으로 남긴다.
+  function abPeriods(rows, test, changes, chosenStart, todayIso) {
+    const compared = abCompare(rows, test, chosenStart, todayIso);
+    if (!compared || !compared.days) return [];
+    const { start, through } = compared;
+    const sorted = [...changes].sort((a, b) => (a.change_date < b.change_date ? -1 : a.change_date > b.change_date ? 1 : a.id - b.id));
+    const own = test.ads.map((ad) => rows.filter((row) => row.platform === 'daangn' && row.creative_or_keyword === ad.id));
+    const periods = [];
+    let from = start;
+    let pending = sorted.filter((item) => item.change_date <= start);
+    const close = (to) => {
+      const days = to && to >= from ? daysBetween(from, to) + 1 : 0;
+      periods.push({
+        from, to: days ? to : null, days, initial: from === start, changes: pending,
+        ads: test.ads.map((ad, index) => {
+          const total = summarize(days ? own[index].filter((row) => row.perf_date >= from && row.perf_date <= to) : []);
+          return { ...ad, impressions: total.impressions, perDay: ratio(total.impressions, days), clicks: total.clicks, ctr: total.ctr, cpc: total.cpc, spend: total.spend };
+        })
+      });
+      pending = [];
+    };
+    [...new Set(sorted.map((item) => item.change_date).filter((date) => date > start))].forEach((date) => {
+      const before = addDays(date, -1) < through ? addDays(date, -1) : through;
+      if (before >= from) close(before);
+      from = addDays(date, 1);
+      pending = [...pending, ...sorted.filter((item) => item.change_date === date)];
+    });
+    if (from <= through || pending.length) close(from <= through ? through : null);
+    return periods;
+  }
+
   // ---------- 네이버 자세히 보기 ----------
   // 네이버 조회 기간: 오늘까지 최근 days일. 막 시작한 광고도 바로 보이게 오늘을 넣는다(오늘 값은 다시 가져오면 새로 고쳐진다).
   const naverRange = (days, todayIso) => ({ from: addDays(todayIso, -(days - 1)), to: todayIso });
@@ -223,6 +257,188 @@
       weekdays: detail.weekdays.length ? WEEKDAY_ORDER.map((name) => { const found = detail.weekdays.find((d) => d.name === name); return { name, label: name.slice(0, 1), impressions: found?.impressions || 0, clicks: found?.clicks || 0 }; }) : [],
       summary: peak ? `${hourWords(peak.hour)}대에 가장 많이 보였어요.` : ''
     };
+  }
+
+  // ---------- 구글 자세히 보기 ----------
+  // 서버가 준 구글 광고 값을 화면 모양으로: 합계, 일자·캠페인·시간대·요일·기기·키워드·검색어. 광고비는 계정 통화의 micros(100만분의 1) 단위 그대로 둔다.
+  const GOOGLE_WEEKDAYS = { MONDAY: '월요일', TUESDAY: '화요일', WEDNESDAY: '수요일', THURSDAY: '목요일', FRIDAY: '금요일', SATURDAY: '토요일', SUNDAY: '일요일' };
+  const GOOGLE_DEVICES = { MOBILE: '휴대폰', DESKTOP: '컴퓨터', TABLET: '태블릿', CONNECTED_TV: 'TV', OTHER: '기타', UNKNOWN: '알 수 없음' };
+  const GOOGLE_MATCH = { EXACT: '일치', PHRASE: '구문', BROAD: '확장' };
+  function googleDetailView(detail) {
+    const num = (v) => Number(v) || 0;
+    const rows = Array.isArray(detail?.rows) ? detail.rows : [];
+    const list = (name) => (Array.isArray(detail?.[name]) ? detail[name] : []);
+    const add = (target, item) => { ['impressions', 'clicks', 'costMicros', 'conversions'].forEach((key) => { target[key] += num(item[key]); }); return target; };
+    const blank = (extra) => ({ ...extra, impressions: 0, clicks: 0, costMicros: 0, conversions: 0 });
+    const withRates = (item) => ({ ...item, ctr: ratio(item.clicks, item.impressions), cpcMicros: item.clicks ? item.costMicros / item.clicks : null });
+    const group = (source, keyOf, make) => { const map = new Map(); source.forEach((item) => { const k = keyOf(item); map.set(k, add(map.get(k) || blank(make(item)), item)); }); return [...map.values()]; };
+    const totals = withRates(rows.reduce((sum, row) => add(sum, row), blank({})));
+    const days = group(rows, (r) => r.date, (r) => ({ date: r.date })).filter((d) => d.date).sort((a, b) => (a.date < b.date ? -1 : 1)).map(withRates);
+    const campaigns = group(rows, (r) => r.campaign, (r) => ({ name: r.campaign, status: r.status })).sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks).map(withRates);
+    const byHour = new Map(list('hours').map((h) => [Number(h.name), h]).filter(([hour]) => Number.isInteger(hour) && hour >= 0 && hour < 24));
+    const hourKeys = [...byHour.keys()];
+    const hours = [];
+    for (let hour = Math.min(...hourKeys); hourKeys.length && hour <= Math.max(...hourKeys); hour += 1) {
+      const found = byHour.get(hour);
+      hours.push({ hour, label: `${hour}시`, impressions: num(found?.impressions), clicks: num(found?.clicks), costMicros: num(found?.costMicros) });
+    }
+    const deviceTotal = list('devices').reduce((sum, d) => sum + num(d.impressions), 0);
+    const devices = list('devices').map((d) => ({ name: GOOGLE_DEVICES[d.name] || '기타', impressions: num(d.impressions), clicks: num(d.clicks), costMicros: num(d.costMicros), share: deviceTotal ? num(d.impressions) / deviceTotal : 0 })).sort((a, b) => b.impressions - a.impressions);
+    const weekdaySource = list('weekdays');
+    const weekdays = weekdaySource.length ? WEEKDAY_ORDER.map((name) => { const found = weekdaySource.find((d) => GOOGLE_WEEKDAYS[d.name] === name); return { name, label: name.slice(0, 1), impressions: num(found?.impressions), clicks: num(found?.clicks), costMicros: num(found?.costMicros) }; }) : [];
+    const termSource = (name) => {
+      if (name !== 'searchTerms') return list(name);
+      const merged = new Map();
+      [...list('searchTerms'), ...list('campaignSearchTerms')].filter((k) => k.name).forEach((k) => { const m = merged.get(k.name) || { name: k.name, impressions: 0, clicks: 0, costMicros: 0, conversions: 0 }; add(m, k); merged.set(k.name, m); });
+      return [...merged.values()];
+    };
+    const terms = (name) => termSource(name).filter((k) => k.name).map((k) => withRates({ label: k.name, match: GOOGLE_MATCH[k.match] || '', impressions: num(k.impressions), clicks: num(k.clicks), costMicros: num(k.costMicros), conversions: num(k.conversions) })).sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks);
+    const peak = hours.reduce((best, item) => (item.impressions > (best?.impressions || 0) ? item : best), null);
+    return { totals, days, campaigns, hours, devices, weekdays, keywords: terms('keywords'), searchTerms: terms('searchTerms'), failed: list('failed'), summary: peak ? `${hourWords(peak.hour)}대에 가장 많이 보였어요.` : '' };
+  }
+
+  // ---------- 구글: 지역·묶음 비교·소재·상태 ----------
+  // 구글 지역 번호 → 한글 이름. 서버는 번호만 주고 이름은 여기서 바꾼다(모르는 번호는 번호를 그대로 보인다).
+  const GOOGLE_REGION_NAMES = { 9196331: '강동구', 9195713: '송파구', 9197620: '강남구', 9197309: '광진구', 9195692: '서초구', 9196883: '성동구', 9214291: '중랑구', 1030732: '하남시', 1030721: '구리시', 1030760: '남양주시', 1030723: '광주시(경기)', 1009875: '성남시', 1030781: '양평군' };
+  // 지도 칸 위치(열, 행, 가로 칸 수). 실제 위치를 대략 따른 칸 지도라 거리와 크기는 맞지 않는다.
+  const GOOGLE_REGION_TILES = { 1030760: [3, 0, 2], 9214291: [2, 1, 1], 1030721: [3, 1, 1], 9196883: [1, 2, 1], 9197309: [2, 2, 1], 9196331: [3, 2, 1], 1030732: [4, 2, 1], 1030781: [6, 2, 1], 9195692: [0, 3, 1], 9197620: [1, 3, 1], 9195713: [2, 3, 1], 1009875: [3, 3, 1], 1030723: [5, 3, 1] };
+  const GOOGLE_WHOLE_COUNTRY = '2410';
+  const googleRegionName = (id) => GOOGLE_REGION_NAMES[id] || `지역 번호 ${id}`;
+  const gnum = (v) => Number(v) || 0;
+  function googleRates(item) {
+    return { ...item, ctr: ratio(item.clicks, item.impressions), cpcMicros: item.clicks ? item.costMicros / item.clicks : null };
+  }
+  // 노출 지역: 설정한 곳(실적 0이어도 모두)과 실적이 있는 곳을 합쳐 노출 많은 순으로. level 0~4는 색 농도, 0은 아직 노출 없음.
+  function googleRegionView(detail) {
+    const settings = (Array.isArray(detail?.locationSettings) ? detail.locationSettings : []).filter((s) => s && s.id && !s.negative);
+    const stats = new Map((Array.isArray(detail?.regions) ? detail.regions : []).filter((r) => r && r.id).map((r) => [String(r.id), r]));
+    const ids = [...new Set([...settings.map((s) => String(s.id)), ...stats.keys()])];
+    const wide = ids.includes(GOOGLE_WHOLE_COUNTRY);
+    const named = ids.filter((id) => id !== GOOGLE_WHOLE_COUNTRY);
+    const maxImpressions = Math.max(0, ...named.map((id) => gnum(stats.get(id)?.impressions)));
+    const regions = named.map((id, order) => {
+      const s = stats.get(id) || {};
+      const item = googleRates({ id, name: googleRegionName(id), order, impressions: gnum(s.impressions), clicks: gnum(s.clicks), costMicros: gnum(s.costMicros), conversions: gnum(s.conversions) });
+      const heat = maxImpressions ? item.impressions / maxImpressions : 0;
+      return { ...item, heat, level: item.impressions ? Math.min(4, Math.max(1, Math.ceil(heat * 4))) : 0, tile: GOOGLE_REGION_TILES[id] || null };
+    }).sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks || a.order - b.order);
+    return { regions, wide, names: regions.map((r) => r.name), count: regions.length, hasData: regions.some((r) => r.impressions > 0) };
+  }
+
+  const GOOGLE_AB_TARGET = 300;
+  const GOOGLE_STRENGTH = { PENDING: '평가 중', POOR: '낮음', AVERAGE: '보통', GOOD: '좋음', EXCELLENT: '훌륭함' };
+  // 문구·소재 묶음별 숫자. 우열은 가리지 않고 숫자와 목표 노출 진행만 준다. 묶음 이름·강도는 상태 조회 값으로 채운다.
+  function googleAbView(detail, target = GOOGLE_AB_TARGET) {
+    const groups = Array.isArray(detail?.assetGroups) ? detail.assetGroups : [];
+    const strengths = new Map((Array.isArray(detail?.assetGroupStatus) ? detail.assetGroupStatus : []).map((g) => [g.name, g.adStrength]));
+    const list = groups.map((g, index) => {
+      const item = googleRates({ name: g.name || `묶음 ${index + 1}`, impressions: gnum(g.impressions), clicks: gnum(g.clicks), costMicros: gnum(g.costMicros), conversions: gnum(g.conversions) });
+      return { ...item, label: String.fromCharCode(65 + index), strength: GOOGLE_STRENGTH[g.adStrength || strengths.get(g.name)] || '', progress: target ? Math.min(1, item.impressions / target) : 0, done: item.impressions >= target };
+    });
+    return { groups: list, comparable: list.length >= 2, target };
+  }
+
+  const GOOGLE_FIELDS = { HEADLINE: '제목', LONG_HEADLINE: '긴 제목', DESCRIPTION: '설명', BUSINESS_NAME: '업체 이름', MARKETING_IMAGE: '가로 이미지', SQUARE_MARKETING_IMAGE: '정사각형 이미지', PORTRAIT_MARKETING_IMAGE: '세로 이미지', LOGO: '로고', LANDSCAPE_LOGO: '가로 로고', YOUTUBE_VIDEO: '영상', CALL_TO_ACTION_SELECTION: '행동 버튼', MARKETING_IMAGE_PORTRAIT: '세로 이미지' };
+  const GOOGLE_ASSET_STATUS = { ENABLED: '사용 중', PAUSED: '일시중지', REMOVED: '삭제됨' };
+  const googleFieldName = (field) => GOOGLE_FIELDS[field] || '기타';
+  // 소재: 글자는 조회한 목록에서, 숫자는 실적 조회에서 합친다. 노출 많은 순(같으면 클릭, 종류 순서).
+  function googleAssetView(detail) {
+    const texts = Array.isArray(detail?.assetTexts) ? detail.assetTexts : [];
+    const stats = Array.isArray(detail?.assets) ? detail.assets : [];
+    const keyOf = (a) => `${a.group}\u0000${a.field}\u0000${a.text}`;
+    const map = new Map();
+    texts.forEach((t) => { if (!map.has(keyOf(t))) map.set(keyOf(t), { group: t.group, field: t.field, text: t.text || '', status: t.status || '', impressions: 0, clicks: 0, costMicros: 0 }); });
+    stats.forEach((s) => {
+      const item = map.get(keyOf(s)) || { group: s.group, field: s.field, text: s.text || '', status: s.status || '', impressions: 0, clicks: 0, costMicros: 0 };
+      item.impressions += gnum(s.impressions); item.clicks += gnum(s.clicks); item.costMicros += gnum(s.costMicros);
+      map.set(keyOf(s), item);
+    });
+    const order = Object.keys(GOOGLE_FIELDS);
+    const items = [...map.values()].map((i) => googleRates({ ...i, fieldName: googleFieldName(i.field), statusName: GOOGLE_ASSET_STATUS[i.status] || '' }))
+      .sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks || order.indexOf(a.field) - order.indexOf(b.field));
+    // 심사 상태: 소재 종류별 개수(승인·심사 중·제한)
+    const policy = new Map();
+    (Array.isArray(detail?.assetPolicy) ? detail.assetPolicy : []).forEach((p) => {
+      const state = p.review === 'REVIEW_IN_PROGRESS' ? 'reviewing' : p.approval === 'DISAPPROVED' ? 'rejected' : p.approval === 'APPROVED_LIMITED' || p.approval === 'AREA_OF_INTEREST_ONLY' ? 'limited' : p.approval === 'APPROVED' ? 'approved' : 'unknown';
+      const row = policy.get(p.field) || { field: p.field, fieldName: googleFieldName(p.field), approved: 0, reviewing: 0, limited: 0, rejected: 0, unknown: 0, total: 0 };
+      row[state] += gnum(p.count); row.total += gnum(p.count); policy.set(p.field, row);
+    });
+    const review = [...policy.values()].sort((a, b) => order.indexOf(a.field) - order.indexOf(b.field));
+    return { items, review, hasData: items.length > 0 || review.length > 0 };
+  }
+  function googleCombinationView(detail) {
+    return (Array.isArray(detail?.topCombinations) ? detail.topCombinations : []).map((g) => ({ group: g.group, combos: g.combos.map((c) => c.map((a) => ({ fieldName: googleFieldName(a.field), text: a.text || '' }))).filter((c) => c.length) })).filter((g) => g.combos.length);
+  }
+
+  const GOOGLE_NETWORKS = { SEARCH: '구글 검색', SEARCH_PARTNERS: '검색 제휴 사이트', CONTENT: '디스플레이(웹사이트·앱)', YOUTUBE: '유튜브', YOUTUBE_SEARCH: '유튜브 검색', YOUTUBE_WATCH: '유튜브 영상', MAPS: '구글 지도', GMAIL: '지메일', DISCOVER: '탐색(추천 화면)', MIXED: '여러 곳(검색·지도·유튜브 등)', GOOGLE_TV: '구글 TV' };
+  function googleNetworkView(detail) {
+    const list = (Array.isArray(detail?.networks) ? detail.networks : []).filter((n) => n && n.name);
+    const total = list.reduce((sum, n) => sum + gnum(n.impressions), 0);
+    return list.map((n) => ({ name: GOOGLE_NETWORKS[n.name] || '기타', impressions: gnum(n.impressions), clicks: gnum(n.clicks), costMicros: gnum(n.costMicros), share: total ? gnum(n.impressions) / total : 0 })).filter((n) => n.impressions || n.clicks).sort((a, b) => b.impressions - a.impressions);
+  }
+
+  const GOOGLE_CONVERSION_NAMES = { 'Local actions - Directions': '길찾기', 'Local actions - Calls': '전화 걸기', 'Local actions - Website visits': '웹사이트 방문', 'Local actions - Menu views': '메뉴 보기', 'Local actions - Other engagements': '기타 행동' };
+  const googleConversionName = (name) => GOOGLE_CONVERSION_NAMES[name] || name;
+  // 전환 종류별 건수. 목표 목록에만 있는 종류도 0건으로 보여 준다.
+  function googleConversionView(detail) {
+    const actions = (Array.isArray(detail?.conversionActions) ? detail.conversionActions : []).filter((a) => a.status !== 'REMOVED');
+    const counts = new Map((Array.isArray(detail?.conversionsByAction) ? detail.conversionsByAction : []).map((c) => [c.name, c]));
+    const names = [...new Set([...actions.map((a) => a.name), ...counts.keys()])];
+    const items = names.map((name) => ({ name: googleConversionName(name), conversions: gnum(counts.get(name)?.conversions), all: gnum(counts.get(name)?.allConversions) })).sort((a, b) => b.all - a.all || b.conversions - a.conversions);
+    return { items, onlyOne: items.length <= 1 };
+  }
+  // 보조 지표. 나눌 수 없으면 null.
+  function googleExtraView(detail, totals) {
+    const m = detail?.extraMetrics;
+    const t = totals || { impressions: 0, clicks: 0, costMicros: 0, conversions: 0 };
+    return {
+      interactionRate: m ? ratio(gnum(m.interactions), t.impressions) : null,
+      cpcMicros: t.clicks ? t.costMicros / t.clicks : null,
+      costPerConversionMicros: t.conversions ? t.costMicros / t.conversions : null,
+      phoneCalls: m ? gnum(m.phoneCalls) : null
+    };
+  }
+  const GOOGLE_AGES = { AGE_RANGE_18_24: '18~24세', AGE_RANGE_25_34: '25~34세', AGE_RANGE_35_44: '35~44세', AGE_RANGE_45_54: '45~54세', AGE_RANGE_55_64: '55~64세', AGE_RANGE_65_UP: '65세 이상', AGE_RANGE_UNDETERMINED: '알 수 없음' };
+  const GOOGLE_GENDERS = { MALE: '남성', FEMALE: '여성', UNDETERMINED: '알 수 없음' };
+  // 값이 하나도 없으면 빈 목록(화면에서 영역을 숨긴다).
+  function googleAudienceView(detail) {
+    const make = (name, labels) => {
+      const list = (Array.isArray(detail?.[name]) ? detail[name] : []).filter((i) => gnum(i.impressions) > 0);
+      const total = list.reduce((sum, i) => sum + gnum(i.impressions), 0);
+      return list.map((i) => ({ name: labels[i.name] || '알 수 없음', impressions: gnum(i.impressions), clicks: gnum(i.clicks), share: total ? gnum(i.impressions) / total : 0 })).sort((a, b) => b.impressions - a.impressions);
+    };
+    return { ages: make('ageRanges', GOOGLE_AGES), genders: make('genders', GOOGLE_GENDERS) };
+  }
+
+  const GOOGLE_BIDDING = { MAXIMIZE_CONVERSIONS: '전환수 최대화', MAXIMIZE_CONVERSION_VALUE: '전환 가치 최대화', TARGET_CPA: '목표 전환당 비용', TARGET_ROAS: '목표 광고비 수익률', MAXIMIZE_CLICKS: '클릭수 최대화', TARGET_SPEND: '클릭수 최대화', MANUAL_CPC: '직접 클릭당 비용', TARGET_IMPRESSION_SHARE: '노출 점유율 목표', MANUAL_CPM: '직접 노출당 비용', TARGET_CPM: '목표 노출당 비용' };
+  const GOOGLE_PRIMARY = { ELIGIBLE: ['광고 중', 'good'], LEARNING: ['광고 중(맞추는 중)', 'good'], PENDING: ['심사 중', 'wait'], LIMITED: ['일부 제한', 'warn'], NOT_ELIGIBLE: ['광고가 나가지 않아요', 'bad'], MISCONFIGURED: ['설정 확인 필요', 'bad'], PAUSED: ['일시중지', 'warn'], ENDED: ['종료', 'warn'], REMOVED: ['삭제됨', 'bad'] };
+  // 화면 맨 위 "지금 상태" 줄. 값이 없는 칸은 빼고, 노출 지역이 나라 전체면 경고를 붙인다.
+  function googleStatusView(detail) {
+    const campaigns = (Array.isArray(detail?.campaignStatus) ? detail.campaignStatus : []).filter((c) => c.status !== 'REMOVED');
+    const c = campaigns[0] || null;
+    const groups = Array.isArray(detail?.assetGroupStatus) ? detail.assetGroupStatus : [];
+    const strengthKey = groups.map((g) => g.adStrength).find((s) => GOOGLE_STRENGTH[s]) || (Array.isArray(detail?.assetGroups) ? detail.assetGroups.map((g) => g.adStrength).find((s) => GOOGLE_STRENGTH[s]) : '');
+    const region = googleRegionView(detail);
+    const primary = c ? (c.status === 'PAUSED' ? GOOGLE_PRIMARY.PAUSED : GOOGLE_PRIMARY[c.primaryStatus] || null) : null;
+    const conversions = (Array.isArray(detail?.conversionActions) ? detail.conversionActions : []).filter((a) => a.status !== 'REMOVED').map((a) => googleConversionName(a.name));
+    return {
+      adState: primary ? { label: primary[0], tone: primary[1] } : null,
+      strength: strengthKey ? GOOGLE_STRENGTH[strengthKey] : '',
+      budgetMicros: c && c.budgetMicros ? c.budgetMicros : null,
+      bidding: c ? GOOGLE_BIDDING[c.bidding] || '' : '',
+      regionCount: region.count, regionNames: region.names, wideArea: region.wide,
+      conversions, campaignCount: campaigns.length,
+      isAuto: Boolean(c && c.channel === 'PERFORMANCE_MAX'),
+      themes: (Array.isArray(detail?.searchThemes) ? detail.searchThemes : []).filter((t) => typeof t === 'string' && t)
+    };
+  }
+  // 검색어 정렬: 클릭 많은 순 / 노출 많은 순 / 보였는데 클릭 없는 말. 검색 캠페인의 검색어와 합친다.
+  const GOOGLE_TERM_SORTS = [{ value: 'clicks', label: '클릭 많은 순' }, { value: 'impressions', label: '노출 많은 순' }, { value: 'noclick', label: '보였는데 클릭 없음' }];
+  function googleTermsView(terms, sort) {
+    const list = terms.filter((t) => t.label);
+    if (sort === 'noclick') return list.filter((t) => t.impressions > 0 && !t.clicks).sort((a, b) => b.impressions - a.impressions);
+    if (sort === 'impressions') return [...list].sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks);
+    return [...list].sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions);
   }
 
   // ---------- 당근 자세히 보기(검색어·시간대) ----------
@@ -490,7 +706,7 @@
   }
 
   return {
-    REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, naverDetailView, naverRange, dailySeries, daangnDetailView,
+    REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView, googleDetailView, googleRegionView, googleAbView, googleAssetView, googleCombinationView, googleNetworkView, googleConversionView, googleExtraView, googleAudienceView, googleStatusView, googleTermsView, googleRates, googleRegionName, googleFieldName, GOOGLE_AB_TARGET, GOOGLE_TERM_SORTS, GOOGLE_REGION_TILES,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare,
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows
   };

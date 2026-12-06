@@ -405,4 +405,141 @@ check('naverRange: the last N days including today', () => {
   assert.deepEqual(Ad.naverRange(30, '2026-11-30'), { from: '2026-11-01', to: '2026-11-30' });
 });
 
+const change = (id, change_date, kind, memo = '') => ({ id, change_date, kind, memo });
+const LOG_ROWS = [
+  abRow('222', '2026-12-01', { impressions: 3 }),
+  ...['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08'].map((date) => abRow('111', date, { impressions: 10, clicks: 1, spend: 90 })),
+  abRow('222', '2026-12-06', { impressions: 8 })
+];
+
+check('abPeriods: a change day is left out and splits the periods', () => {
+  const changes = [change(1, '2026-12-01', 'other', 'start'), change(2, '2026-12-05', 'bid', '90 to 150'), change(3, '2026-12-05', 'photo')];
+  const out = Ad.abPeriods(LOG_ROWS, AB, changes, '', '2026-12-09');
+  assert.deepEqual(out.map((p) => [p.from, p.to, p.days, p.initial, p.changes.map((c) => c.id)]), [
+    ['2026-12-02', '2026-12-04', 3, true, [1]],
+    ['2026-12-06', '2026-12-08', 3, false, [2, 3]]
+  ]);
+  assert.deepEqual(out[0].ads.map((a) => [a.label, a.impressions, a.perDay, a.clicks, a.ctr, a.cpc, a.spend]), [['A', 30, 10, 3, 0.1, 90, 270], ['B', 0, 0, 0, null, null, 0]]);
+  assert.deepEqual(out[1].ads.map((a) => [a.impressions, a.perDay]), [[30, 10], [8, 8 / 3]]);
+});
+
+check('abPeriods: back-to-back changes share one next period; a just-made change shows a waiting period', () => {
+  const together = Ad.abPeriods(LOG_ROWS, AB, [change(1, '2026-12-04', 'bid'), change(2, '2026-12-05', 'photo')], '', '2026-12-09');
+  assert.deepEqual(together.map((p) => [p.from, p.to, p.changes.map((c) => c.id)]), [['2026-12-02', '2026-12-03', []], ['2026-12-06', '2026-12-08', [1, 2]]]);
+  const waiting = Ad.abPeriods(LOG_ROWS, AB, [change(4, '2026-12-09', 'budget')], '', '2026-12-09');
+  assert.deepEqual(waiting.map((p) => [p.from, p.to, p.days, p.changes.map((c) => c.id)]), [['2026-12-02', '2026-12-08', 7, []], ['2026-12-10', null, 0, [4]]]);
+  assert.deepEqual(waiting[1].ads.map((a) => [a.impressions, a.perDay]), [[0, null], [0, null]]);
+});
+
+check('abPeriods: empty until the comparison has a saved day', () => {
+  assert.deepEqual(Ad.abPeriods([abRow('111', '2026-11-29', { impressions: 5 })], AB, [change(1, '2026-12-01', 'other')], '', '2026-12-02'), []);
+  assert.deepEqual(Ad.abPeriods([abRow('222', '2026-12-01', { impressions: 3 })], AB, [], '', '2026-12-02'), []);
+  assert.deepEqual(Ad.abPeriods([], AB, [], '', '2026-12-02'), []);
+});
+
+check('regions: Seoul districts are saveable names but stay out of the experiment region list', () => {
+  assert.deepEqual(Ad.EXTRA_REGIONS, ['송파구', '강남구', '성동구', '중랑구', '광진구', '서초구']);
+  assert.equal(Ad.REGIONS.length, 7);
+  assert.ok(Ad.EXTRA_REGIONS.every((name) => Ad.DB_REGIONS.includes(name) && !Ad.REGIONS.includes(name)));
+  assert.ok(Ad.DB_REGIONS.includes('기타'));
+});
+
+check('googleDetailView: totals, daily, hours filled, weekdays Mon-Sun, device shares, keywords sorted', () => {
+  const detail = {
+    rows: [
+      { date: '2026-12-02', campaign: 'a', status: 'ENABLED', impressions: 50, clicks: 0, costMicros: 0, conversions: 0 },
+      { date: '2026-12-01', campaign: 'a', status: 'ENABLED', impressions: 100, clicks: 5, costMicros: 12000000, conversions: 1.5 },
+      { date: '2026-12-01', campaign: 'b', status: 'PAUSED', impressions: 10, clicks: 1, costMicros: 1000000, conversions: 0 }
+    ],
+    hours: [{ name: '9', impressions: 10, clicks: 1 }, { name: '12', impressions: 30, clicks: 2 }],
+    weekdays: [{ name: 'TUESDAY', impressions: 4, clicks: 1 }, { name: 'MONDAY', impressions: 6, clicks: 0 }],
+    devices: [{ name: 'DESKTOP', impressions: 10 }, { name: 'MOBILE', impressions: 90 }],
+    keywords: [{ name: 'low', match: 'EXACT', impressions: 1, clicks: 0 }, { name: 'high', match: 'BROAD', impressions: 9, clicks: 1, costMicros: 2000000 }],
+    searchTerms: [], failed: ['devices']
+  };
+  const v = Ad.googleDetailView(detail);
+  assert.deepEqual([v.totals.impressions, v.totals.clicks, v.totals.costMicros, v.totals.conversions], [160, 6, 13000000, 1.5]);
+  assert.equal(v.totals.ctr, 6 / 160);
+  assert.equal(v.totals.cpcMicros, 13000000 / 6);
+  assert.deepEqual(v.days.map((d) => [d.date, d.impressions]), [['2026-12-01', 110], ['2026-12-02', 50]]);
+  assert.deepEqual(v.campaigns.map((c) => c.name), ['a', 'b']);
+  assert.deepEqual(v.hours.map((h) => h.hour), [9, 10, 11, 12]);
+  assert.equal(v.hours[1].impressions, 0);
+  assert.equal(v.summary, Ad.googleDetailView(detail).summary);
+  assert.match(v.summary, /12/);
+  assert.deepEqual(v.weekdays.map((d) => d.label), ['월', '화', '수', '목', '금', '토', '일']);
+  assert.deepEqual([v.weekdays[0].impressions, v.weekdays[1].impressions, v.weekdays[2].impressions], [6, 4, 0]);
+  assert.deepEqual(v.devices.map((d) => [d.name, d.share]), [['휴대폰', 0.9], ['컴퓨터', 0.1]]);
+  assert.deepEqual(v.keywords.map((k) => [k.label, k.match]), [['high', '확장'], ['low', '일치']]);
+  assert.deepEqual(v.failed, ['devices']);
+});
+
+check('googleDetailView: empty or missing detail does not throw and shows nothing', () => {
+  for (const input of [null, undefined, {}, { rows: [] }]) {
+    const v = Ad.googleDetailView(input);
+    assert.deepEqual([v.totals.impressions, v.days.length, v.hours.length, v.weekdays.length, v.devices.length, v.keywords.length], [0, 0, 0, 0, 0, 0]);
+    assert.equal(v.totals.ctr, null); assert.equal(v.totals.cpcMicros, null); assert.equal(v.summary, '');
+  }
+  assert.equal(Ad.googleDetailView({ rows: [], hours: [{ name: '99', impressions: 5 }] }).hours.length, 0);
+});
+
+const GOOGLE_SETTINGS = ['9196331', '9195713', '9197620', '9197309', '9195692', '9196883', '9214291', '1030732', '1030721', '1030760', '1030723', '1009875', '1030781'].map((id) => ({ id, negative: false }));
+check('googleRegionView: 13곳이 실적 0이어도 모두 한글 이름으로 나온다', () => {
+  const v = Ad.googleRegionView({ locationSettings: GOOGLE_SETTINGS, regions: GOOGLE_SETTINGS.map((s) => ({ id: s.id, impressions: 0, clicks: 0, costMicros: 0, conversions: 0 })) });
+  assert.equal(v.count, 13); assert.equal(v.hasData, false); assert.equal(v.wide, false);
+  assert.ok(v.regions.every((r) => r.level === 0 && r.ctr === null && r.cpcMicros === null && r.tile));
+  assert.ok(v.names.includes('강동구') && v.names.includes('광주시(경기)') && v.names.includes('양평군'));
+});
+check('googleRegionView: 노출 순서·농도·클릭률, 모르는 번호, 나라 전체 경고', () => {
+  const v = Ad.googleRegionView({ locationSettings: [{ id: '9196331' }, { id: '9195713' }, { id: '777' }, { id: '2410' }, { id: '1', negative: true }], regions: [{ id: '9195713', impressions: 400, clicks: 4, costMicros: 8000000, conversions: 1 }, { id: '9196331', impressions: 100, clicks: 0 }] });
+  assert.deepEqual(v.regions.map((r) => r.name), ['송파구', '강동구', '지역 번호 777']);
+  assert.equal(v.regions[0].level, 4); assert.equal(v.regions[1].level, 1); assert.equal(v.regions[2].level, 0);
+  assert.equal(v.regions[0].ctr, 0.01); assert.equal(v.regions[0].cpcMicros, 2000000); assert.equal(v.regions[2].tile, null);
+  assert.equal(v.wide, true); assert.equal(v.hasData, true);
+  assert.equal(Ad.googleRegionView(null).count, 0);
+  assert.equal(Ad.googleRegionView({ regions: [{ id: '9196331', impressions: 5 }] }).count, 1);
+});
+check('googleAbView: 묶음 1개는 비교 불가, 2개는 A/B와 목표 진행', () => {
+  assert.equal(Ad.googleAbView({ assetGroups: [{ id: '1', name: '1번째', impressions: 150 }] }).comparable, false);
+  const v = Ad.googleAbView({ assetGroups: [{ name: '봄', impressions: 150, clicks: 3, costMicros: 6000000, conversions: 1, adStrength: 'GOOD' }, { name: '여름', impressions: 400, clicks: 0 }], assetGroupStatus: [{ name: '여름', adStrength: 'POOR' }] });
+  assert.equal(v.comparable, true); assert.equal(Ad.GOOGLE_AB_TARGET, 300);
+  assert.deepEqual(v.groups.map((g) => [g.label, g.strength, g.progress, g.done]), [['A', '좋음', 0.5, false], ['B', '낮음', 1, true]]);
+  assert.equal(v.groups[0].cpcMicros, 2000000); assert.equal(v.groups[1].ctr, 0); assert.equal(v.groups[1].cpcMicros, null);
+  assert.equal(Ad.googleAbView(null).groups.length, 0);
+});
+check('googleAssetView: 글자와 실적을 합치고 노출 순, 심사 상태를 센다', () => {
+  const v = Ad.googleAssetView({
+    assetTexts: [{ group: 'G', field: 'HEADLINE', status: 'ENABLED', text: '동물약국' }, { group: 'G', field: 'DESCRIPTION', status: 'ENABLED', text: '가까운 약국' }, { group: 'G', field: 'MARKETING_IMAGE', status: 'PAUSED', text: '' }],
+    assets: [{ group: 'G', field: 'DESCRIPTION', status: 'ENABLED', text: '가까운 약국', impressions: 50, clicks: 2, costMicros: 1000000 }],
+    assetPolicy: [{ field: 'HEADLINE', approval: 'APPROVED', review: 'REVIEWED', count: 3 }, { field: 'HEADLINE', approval: 'UNKNOWN', review: 'REVIEW_IN_PROGRESS', count: 2 }, { field: 'DESCRIPTION', approval: 'DISAPPROVED', review: 'REVIEWED', count: 1 }]
+  });
+  assert.deepEqual(v.items.map((i) => [i.fieldName, i.impressions]), [['설명', 50], ['제목', 0], ['가로 이미지', 0]]);
+  assert.equal(v.items[0].ctr, 0.04); assert.equal(v.items[2].statusName, '일시중지');
+  assert.deepEqual(v.review.map((r) => [r.fieldName, r.approved, r.reviewing, r.rejected]), [['제목', 3, 2, 0], ['설명', 0, 0, 1]]);
+  assert.equal(Ad.googleAssetView({}).hasData, false);
+});
+check('googleNetworkView·conversion·extra·audience·status·terms', () => {
+  const nets = Ad.googleNetworkView({ networks: [{ name: 'MAPS', impressions: 30, clicks: 1 }, { name: 'SEARCH', impressions: 70, clicks: 2 }, { name: 'YOUTUBE', impressions: 0 }] });
+  assert.deepEqual(nets.map((n) => [n.name, n.share]), [['구글 검색', 0.7], ['구글 지도', 0.3]]);
+  const conv = Ad.googleConversionView({ conversionActions: [{ name: 'Local actions - Directions', status: 'ENABLED' }, { name: '옛 목표', status: 'REMOVED' }], conversionsByAction: [] });
+  assert.deepEqual(conv.items.map((i) => [i.name, i.conversions]), [['길찾기', 0]]); assert.equal(conv.onlyOne, true);
+  const extra = Ad.googleExtraView({ extraMetrics: { interactions: 5, phoneCalls: 2 } }, { impressions: 100, clicks: 4, costMicros: 8000000, conversions: 2 });
+  assert.deepEqual([extra.interactionRate, extra.cpcMicros, extra.costPerConversionMicros, extra.phoneCalls], [0.05, 2000000, 4000000, 2]);
+  const none = Ad.googleExtraView({}, { impressions: 0, clicks: 0, costMicros: 0, conversions: 0 });
+  assert.deepEqual([none.interactionRate, none.cpcMicros, none.costPerConversionMicros, none.phoneCalls], [null, null, null, null]);
+  assert.deepEqual(Ad.googleAudienceView({ ageRanges: [{ name: 'AGE_RANGE_25_34', impressions: 0 }] }), { ages: [], genders: [] });
+  assert.equal(Ad.googleAudienceView({ genders: [{ name: 'FEMALE', impressions: 8, clicks: 1 }] }).genders[0].name, '여성');
+  const st = Ad.googleStatusView({ campaignStatus: [{ name: 'C', status: 'ENABLED', primaryStatus: 'PENDING', bidding: 'MAXIMIZE_CONVERSIONS', budgetMicros: 1000000000, channel: 'PERFORMANCE_MAX' }], assetGroupStatus: [{ adStrength: 'EXCELLENT' }], locationSettings: [{ id: '2410' }], conversionActions: [{ name: '길찾기', status: 'ENABLED' }], searchThemes: ['동물약국', ''] });
+  assert.deepEqual([st.adState.label, st.strength, st.bidding, st.budgetMicros, st.wideArea, st.conversions, st.isAuto, st.themes], ['심사 중', '훌륭함', '전환수 최대화', 1000000000, true, ['길찾기'], true, ['동물약국']]);
+  assert.equal(Ad.googleStatusView(null).adState, null);
+  const terms = [{ label: 'a', impressions: 10, clicks: 0 }, { label: 'b', impressions: 5, clicks: 2 }, { label: 'c', impressions: 20, clicks: 1 }];
+  assert.deepEqual(Ad.googleTermsView(terms, 'clicks').map((t) => t.label), ['b', 'c', 'a']);
+  assert.deepEqual(Ad.googleTermsView(terms, 'impressions').map((t) => t.label), ['c', 'a', 'b']);
+  assert.deepEqual(Ad.googleTermsView(terms, 'noclick').map((t) => t.label), ['a']);
+});
+check('googleDetailView: 검색 캠페인 검색어와 자동 최적화 검색어를 합친다', () => {
+  const v = Ad.googleDetailView({ rows: [], searchTerms: [{ name: '약', impressions: 2, clicks: 1 }], campaignSearchTerms: [{ name: '약', impressions: 3, clicks: 0 }, { name: '강아지', impressions: 1 }] });
+  assert.deepEqual(v.searchTerms.map((t) => [t.label, t.impressions, t.clicks]), [['약', 5, 1], ['강아지', 1, 0]]);
+});
+
 console.log(`ad-core: ${count}개 통과`);

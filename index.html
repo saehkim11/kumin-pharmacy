@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>pharmacy management</title>
-    <link rel="stylesheet" href="styles.css?v=20261130i" />
+    <link rel="stylesheet" href="styles.css?v=20261202google" />
     <link rel="stylesheet" href="structure-map.css?v=20261114f" />
   </head>
   <body>
@@ -310,6 +310,19 @@
             </div>
           </section>
 
+          <section class="panel ad-block" id="adGoogleDetail" hidden aria-labelledby="adGoogleTitle">
+            <h3 id="adGoogleTitle">구글 광고 자세히 보기</h3>
+            <p class="ad-note" id="adGoogleStatus" role="status"></p>
+            <button type="button" class="msg-choice" id="adGoogleRetry">다시 불러오기</button>
+            <div class="ad-gnow" id="adGoogleNow" hidden></div>
+            <div class="ad-kpi" id="adGoogleKpi"></div>
+            <div id="adGoogleBody"></div>
+            <h4>날짜별 캠페인 실적</h4>
+            <div class="table-wrap"><table class="ad-table" id="adGoogleTable"></table></div>
+            <p class="ad-note">구글에서 선택한 기간의 실적을 바로 불러옵니다. 전환은 구글 광고 계정에 설정된 기준입니다.</p>
+            <p><a href="https://business.google.com/add" target="_blank" rel="noopener noreferrer">구글 지도 약국 정보 확인 ↗</a> · <a href="https://ads.google.com/" target="_blank" rel="noopener noreferrer">구글 광고 열기 ↗</a></p>
+          </section>
+
           <section class="panel ad-block"><div class="ad-kpi" id="adKpi"></div></section>
 
           <section class="panel ad-block" id="adAbSection" hidden>
@@ -318,6 +331,20 @@
             <div class="ad-ab" id="adAb"></div>
             <div class="ad-ab-start"><label for="adAbStart">비교 시작일</label><input id="adAbStart" type="date" /><button type="button" class="msg-choice" id="adAbAuto" hidden>자동 날짜로</button></div>
             <details class="ad-form-details" id="adAbWeeksWrap"><summary>주별 보기</summary><div class="table-wrap"><table class="ad-table" id="adAbWeeks"></table></div></details>
+            <div class="ad-log">
+              <div class="ad-log-head"><h4>분석 기록</h4><button type="button" class="msg-choice" id="adLogOpen" aria-expanded="false" aria-controls="adLogForm">＋ 변경 기록 추가</button></div>
+              <form class="ad-form ad-log-form" id="adLogForm" autocomplete="off" hidden>
+                <span class="msg-label">무엇을 바꿨나요?</span><div class="msg-choices" id="adLogKind" role="group" aria-label="바꾼 것"></div>
+                <label for="adLogDate">바꾼 날짜</label><input id="adLogDate" type="date" />
+                <label for="adLogMemo">메모 (선택)</label><input id="adLogMemo" type="text" maxlength="100" placeholder="예: 90원 → 150원" />
+                <p class="msg-warning" id="adLogWarn" role="alert" hidden></p>
+                <button type="submit" class="login-button" id="adLogSave">저장</button>
+              </form>
+              <p class="ad-note" id="adLogStatus" role="status" hidden></p>
+              <div id="adLogPeriods"></div>
+              <details class="ad-form-details" id="adLogListWrap"><summary>기록 목록</summary><div id="adLogList"></div></details>
+              <p class="ad-note">바꾼 날은 전후가 섞여서 계산에서 빼고, 다음 날부터 새 구간으로 세요.</p>
+            </div>
             <p class="ad-note">위의 기간·매체 선택과 따로 계산해요 · 매일 아침에 어제까지 저장돼요.</p>
           </section>
 
@@ -599,9 +626,10 @@
     <script src="config.js"></script>
     <script src="qr-code.js?v=20261129a"></script>
     <script src="messaging-core.js?v=20261129a"></script>
-    <script src="ad-core.js?v=20261130j"></script>
-    <script src="ad-api.js?v=20261130e"></script>
+    <script src="ad-core.js?v=20261206google"></script>
+    <script src="ad-api.js?v=20261202google"></script>
     <script src="app.js?v=20261129a"></script>
-    <script src="ad-view.js?v=20261201a"></script>
+    <script src="ad-google-view.js?v=20261206google"></script>
+    <script src="ad-view.js?v=20261206google"></script>
   </body>
 </html>

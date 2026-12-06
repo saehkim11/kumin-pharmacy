@@ -1,5 +1,13 @@
 # 광고 효율 (네이버 검색광고 · 당근)
 
+## 구글 광고 읽기 연결 준비 (미배포)
+
+- `supabase/functions/ad-sync-google`은 관리자를 확인한 뒤 Google Ads 캠페인별·날짜별 노출, 클릭, 광고비, 전환을 읽어 돌려줍니다. DB 저장이나 광고 생성·수정은 하지 않습니다. 통화 단위와 계정 시간대를 함께 표시하며 전환은 광고 계정의 설정에 따라 달라집니다.
+- 배포 및 실제 계정 테스트는 아직 하지 않았습니다. 구글 계정만으로 연결되지 않습니다. Google Cloud 프로젝트에서 Google Ads API 활성화 후 실계정 접근 승인(Explorer 이상), OAuth 사용자 동의 및 Ads 계정 권한이 필요합니다. OAuth scope는 `https://www.googleapis.com/auth/adwords`입니다. [구글 API 접근 수준](https://developers.google.com/google-ads/api/docs/api-policy/access-levels)
+- 서버의 Secrets에만 `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET`, `GOOGLE_ADS_REFRESH_TOKEN`, `GOOGLE_ADS_CUSTOMER_ID`를 설정합니다. 관리자 계정을 경유할 때만 `GOOGLE_ADS_LOGIN_CUSTOMER_ID`도 필요합니다. 비밀값을 브라우저나 코드 저장소에 넣지 않습니다. 아이디·비밀번호 입력이나 OAuth 발급 화면은 아직 구현되지 않았습니다.
+- 서버 함수 설치, 자격 증명 설정 및 실제 API 응답·권한 검증이 완료되어야 화면에 데이터가 나옵니다. 최대 조회 기간은 366일, 최대 10,000행이며 초과 가능 시 잘림을 알립니다. 0건이면 구글 응답에 통화와 시간대가 없어 표시하지 않습니다.
+- Google Ads API v26을 사용합니다. API 버전 만료 전 갱신이 필요합니다. [보고서 요청](https://developers.google.com/google-ads/api/docs/reporting/example)
+
 관리자 전용 메뉴 "광고 효율"의 구조, 데이터 형식, API 키를 안전하게 연결할 위치, 계산의 전제와 한계를 적은 문서입니다.
 
 ## 1. 화면 구성 (위에서 아래로)
@@ -96,6 +104,12 @@ CSV 읽기 함수(`ad-core.js`의 `parseAdCsv`)는 남아 있습니다. 열 이�
 - 시작일: 새 광고가 처음 노출된 다음 날(자동). 화면에서 바꾸면 그 브라우저에만 저장한다.
 - 저장: 매일 자동 저장이 광고별로 넣는다. `creative_or_keyword`=광고 번호, `memo`=광고 이름. 표 구조는 바꾸지 않았다.
 - 검토한 방법: 광고별로 나눠 저장(채택, 합계 중복 없음) / 비교용 줄 추가(합계가 두 배가 되어 제외).
+
+### 분석 기록 (2026-12-01)
+
+- 화면: 문구 비교 칸 아래 "분석 기록". 바꾼 것(입찰가·사진·제목·예산·지역·기타)을 날짜와 메모로 남기고, 변경 사이 구간별로 A·B의 하루 노출·노출·클릭·클릭률·클릭당 비용·광고비를 보여 준다.
+- 표: `ad_change_log` (`db/33_ad_change_log.sql`). 관리자만 조회·추가·삭제, 고치기는 없음.
+- 계산(`abPeriods`): 첫 구간은 비교 시작일부터. 그 뒤의 변경일은 어느 구간에도 넣지 않고 다음 날부터 새 구간. 시작일까지의 변경은 "시작할 때"로 표시.
 
 ## 네이버를 이 컴퓨터에서 가져오기 (서버 함수 배포 전)
 

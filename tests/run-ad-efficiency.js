@@ -35,6 +35,7 @@ async function cleanup(page) {
   await apiJson(page, `ad_performance?campaign_name=like.${like}`, { method: 'DELETE' });
   await apiJson(page, `ad_experiments?name=like.${like}`, { method: 'DELETE' });
   await apiJson(page, 'ad_import_batches?file_name=eq.ad-test.csv', { method: 'DELETE' });
+  await apiJson(page, `ad_change_log?memo=like.${like}`, { method: 'DELETE' });
 }
 async function openAd(page) {
   await page.waitForSelector('#adNav', { state: 'visible', timeout: 20000 });
@@ -129,6 +130,22 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
       assert.ok(await page.locator(`#adExperimentList .ad-exp:has-text("${TEST_PREFIX}실험") .ad-confirm`).first().isVisible());
       await page.locator(`#adExperimentList .ad-exp:has-text("${TEST_PREFIX}실험") .ad-confirm .ad-danger`).first().click();
       await page.waitForFunction((p) => ![...document.querySelectorAll('#adExperimentList .ad-exp')].some((c) => c.textContent.includes(p)), TEST_PREFIX, { timeout: 15000 });
+    });
+
+    await step('분석 기록: 저장하면 목록에 나오고, 지울 때는 확인을 거친다', async () => {
+      if (!(await page.locator('#adAbSection').isVisible())) return console.log('     (문구 비교 기록이 없어 건너뜀)');
+      await page.click('#adLogOpen');
+      await page.click('#adLogSave');
+      assert.ok((await page.locator('#adLogWarn').innerText()).includes('골라'));
+      await page.click('#adLogKind >> text=기타');
+      await page.fill('#adLogMemo', `${TEST_PREFIX}변경`);
+      await page.click('#adLogSave');
+      await page.waitForFunction((p) => document.querySelector('#adLogList')?.textContent.includes(p), TEST_PREFIX, { timeout: 15000 });
+      await page.click('#adLogListWrap > summary');
+      const row = page.locator('#adLogList .ad-log-row', { hasText: `${TEST_PREFIX}변경` }).first();
+      await row.locator('.ad-danger', { hasText: '지우기' }).first().click();
+      await row.locator('.ad-confirm .ad-danger').click();
+      await page.waitForFunction((p) => !document.querySelector('#adLogList')?.textContent.includes(p), TEST_PREFIX, { timeout: 15000 });
     });
 
     await step('API 연결 상태: 아직 연결 안 됨과 키 보관 위치(서버)를 안내하고 키 입력칸은 없다', async () => {

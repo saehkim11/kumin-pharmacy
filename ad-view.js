@@ -7,9 +7,9 @@
 
   const state = {
     loaded: false, loading: false, loadError: false,
-    real: { ads: [], sales: [], experiments: [], daangn: [] },
+    real: { ads: [], sales: [], experiments: [], daangn: [], changes: [] },
     filters: { period: '30d', from: '', to: '', platform: '' },
-    regionSort: 'clicks', regionTrend: 'impressions', abStart: '', daangn: { period: '30d', sort: 'impressions', all: false }, naver: { connected: false, period: '7d', loading: false, result: null, request: 0 }, started: false
+    regionSort: 'clicks', regionTrend: 'impressions', abStart: '', daangn: { period: '30d', sort: 'impressions', all: false }, naver: { connected: false, period: '7d', loading: false, result: null, request: 0 }, google: { key: '', request: 0, loading: false, result: null }, started: false
   };
   const data = () => state.real;
   // 지금 하고 있는 문구 비교. ads는 [기존 광고, 새 광고] 순서이고 id는 당근 광고 번호다. 테스트가 바뀌면 여기만 고친다.
@@ -56,12 +56,14 @@
   async function loadReal() {
     state.loading = true; state.loadError = false;
     try {
-      const [ads, attributions, experiments, daangn] = await Promise.all([
+      const [ads, attributions, experiments, daangn, changes] = await Promise.all([
         apiAll('ad_performance?select=*&order=perf_date.asc,id.asc'),
         apiAll('sale_ad_attribution?select=sale_id,source_platform,region,confidence,ad_code,sales(sold_at,total_amount,status)&order=sale_id.asc'),
         apiAll('ad_experiments?select=*&order=start_date.desc,id.desc'),
         // 당근 검색어·시간대는 없어도 나머지 화면은 보여야 한다.
-        apiAll('daangn_ad_detail?select=perf_date,kind,label,impressions,clicks,spend&order=perf_date.asc,id.asc').catch(() => [])
+        apiAll('daangn_ad_detail?select=perf_date,kind,label,impressions,clicks,spend&order=perf_date.asc,id.asc').catch(() => []),
+        // 분석 기록을 못 읽으면 그 칸에서만 알려 준다(null).
+        apiAll('ad_change_log?select=id,change_date,kind,memo&order=change_date.asc,id.asc').catch(() => null)
       ]);
       const sales = attributions
         .filter((row) => row.sales && row.sales.status !== 'cancelled')
@@ -69,7 +71,7 @@
           sale_date: MessagingCore.toKstDate(row.sales.sold_at), sale_time: MessagingCore.toKstTime(row.sales.sold_at), amount: Number(row.sales.total_amount) || 0,
           platform: row.source_platform, region: row.region || '', confidence: row.confidence, ad_code: row.ad_code || ''
         }));
-      state.real = { ads, sales, experiments, daangn };
+      state.real = { ads, sales, experiments, daangn, changes };
       state.loaded = true;
     } catch { state.loadError = true; }
     state.loading = false;
@@ -92,7 +94,7 @@
   function renderFilters() {
     const f = state.filters;
     makeChips($('#adFilterPeriod'), PERIODS.map(([value, label]) => ({ value, label })), (v) => f.period === v, (v) => { f.period = v; $('#adCustom').hidden = v !== 'custom'; renderAll(); });
-    makeChips($('#adFilterPlatform'), [{ value: '', label: '둘 다' }, { value: 'naver', label: '네이버 검색광고' }, { value: 'daangn', label: '당근' }], (v) => f.platform === v, (v) => { f.platform = v; renderAll(); });
+    makeChips($('#adFilterPlatform'), [{ value: '', label: '둘 다' }, { value: 'naver', label: '네이버 검색광고' }, { value: 'daangn', label: '당근' }, { value: 'google', label: '구글' }], (v) => f.platform === v, (v) => { f.platform = v; renderAll(); });
     $('#adCustom').hidden = f.period !== 'custom';
   }
 
@@ -169,6 +171,7 @@
     const result = state.filters.platform === 'naver' ? null : Ad.abCompare(data().ads, AB_TEST, state.abStart, getLocalDate());
     section.hidden = !result;
     if (!result) return;
+    renderLog();
     $('#adAbPeriod').textContent = !result.start
       ? '새 광고(B안)가 처음 노출된 다음 날부터 세요. 아직 노출 기록이 없어요.'
       : result.days ? `${fmtDate(result.start)} ~ ${fmtDate(result.through)} · ${result.days}일째` : `${fmtDate(result.start)}부터 세요. 아직 저장된 기록이 없어요.`;
@@ -178,6 +181,96 @@
     $('#adAbWeeksWrap').hidden = !result.weeks.length;
     renderTable($('#adAbWeeks'), ['기간', ...result.ads.flatMap((ad) => [`${ad.label} 노출`, `${ad.label} 클릭`])],
       result.weeks.map((week) => ({ cells: [`${fmtDate(week.from)}~${fmtDate(week.to)}`, ...week.ads.flatMap((ad) => [fmtInt(ad.impressions), fmtInt(ad.clicks)])] })), '');
+  }
+
+  // ---------- 분석 기록(문구 비교 중에 바꾼 것) ----------
+  const CHANGE_KINDS = [['bid', '입찰가'], ['photo', '사진'], ['title', '제목'], ['budget', '예산'], ['region', '지역'], ['other', '기타']];
+  const kindLabel = (kind) => CHANGE_KINDS.find(([value]) => value === kind)?.[1] || kind;
+  const changeText = (item) => `${kindLabel(item.kind)}${item.memo ? `: ${item.memo}` : ''}`;
+  function periodCard(period) {
+    const card = el('article', 'ad-log-period');
+    const title = period.days ? `${fmtDate(period.from)} ~ ${fmtDate(period.to)} · ${period.days}일` : `${fmtDate(period.from)}부터 · 아직 저장된 기록이 없어요`;
+    card.append(el('p', 'ad-log-title', title));
+    if (period.changes.length) {
+      const list = el('ul', 'ad-log-changes');
+      list.append(...period.changes.map((item) => el('li', '', `${period.initial ? '시작할 때' : `${fmtDate(item.change_date)} 변경`} · ${changeText(item)}`)));
+      card.append(list);
+    }
+    if (period.days) {
+      period.ads.forEach((ad) => {
+        const row = el('div', 'ad-log-ad');
+        const numbers = el('dl', 'ad-log-numbers');
+        [['하루 노출', ad.perDay === null ? '—' : `${Math.round(ad.perDay * 10) / 10}회`], ['노출', `${fmtInt(ad.impressions)}회`], ['클릭', `${fmtInt(ad.clicks)}회`], ['클릭률', fmtPct(ad.ctr)], ['클릭당 비용', fmtWon(ad.cpc)], ['광고비', fmtWon(ad.spend)]].forEach(([name, value]) => {
+          const box = el('div'); box.append(el('dt', '', name), el('dd', '', value)); numbers.append(box);
+        });
+        row.append(el('span', 'ad-ab-label', `${ad.label}안`), numbers);
+        card.append(row);
+      });
+    }
+    return card;
+  }
+  // 지우기는 한 번 더 확인한다. 고치기는 없고 지운 뒤 다시 넣는다.
+  function changeRow(item) {
+    const row = el('div', 'ad-log-row'); row.dataset.id = String(item.id);
+    const text = el('p', '', `${fmtDate(item.change_date)} · ${changeText(item)}`);
+    const del = el('button', 'msg-choice ad-danger', '지우기'); del.type = 'button';
+    const confirmBox = el('div', 'ad-confirm'); confirmBox.hidden = true;
+    const yes = el('button', 'msg-choice ad-danger', '지울게요'); yes.type = 'button';
+    const no = el('button', 'msg-choice', '그대로 둘게요'); no.type = 'button';
+    del.addEventListener('click', () => { confirmBox.hidden = false; });
+    no.addEventListener('click', () => { confirmBox.hidden = true; });
+    yes.addEventListener('click', async () => {
+      yes.disabled = true;
+      try {
+        const response = await api(`ad_change_log?id=eq.${item.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+        if (!response.ok) throw new Error('delete');
+        await reload();
+      } catch { yes.disabled = false; text.textContent = '지우지 못했어요. 다시 눌러 주세요.'; }
+    });
+    const actions = el('div', 'msg-choices'); actions.append(yes, no);
+    confirmBox.append(el('p', '', '이 기록을 지울까요? 광고 성과는 지워지지 않아요.'), actions);
+    row.append(text, del, confirmBox);
+    return row;
+  }
+  function renderLog() {
+    const changes = data().changes;
+    const status = $('#adLogStatus');
+    $('#adLogOpen').disabled = !changes;
+    $('#adLogListWrap').hidden = !changes;
+    if (!changes) {
+      status.hidden = false; status.textContent = '기록을 불러오지 못했어요. 광고 효율 메뉴를 다시 눌러 주세요.';
+      $('#adLogForm').hidden = true; $('#adLogPeriods').replaceChildren(); return;
+    }
+    const periods = Ad.abPeriods(data().ads, AB_TEST, changes, state.abStart, getLocalDate());
+    status.hidden = periods.length > 0;
+    status.textContent = '비교할 날이 저장되면 구간별 결과가 보여요. 기록은 지금도 넣을 수 있어요.';
+    $('#adLogPeriods').replaceChildren(...periods.map(periodCard));
+    $('#adLogList').replaceChildren(...(changes.length ? [...changes].reverse().map(changeRow) : [el('p', 'empty-message', '아직 기록이 없어요.')]));
+  }
+  function initLogForm() {
+    const form = { kind: '' };
+    const drawKinds = () => makeChips($('#adLogKind'), CHANGE_KINDS.map(([value, label]) => ({ value, label })), (v) => form.kind === v, (v) => { form.kind = v; });
+    const toggle = (open) => {
+      $('#adLogForm').hidden = !open; $('#adLogOpen').setAttribute('aria-expanded', String(open));
+      $('#adLogOpen').textContent = open ? '닫기' : '＋ 변경 기록 추가';
+      if (open) { form.kind = ''; $('#adLogForm').reset(); $('#adLogDate').value = getLocalDate(); $('#adLogWarn').hidden = true; drawKinds(); }
+    };
+    $('#adLogOpen').addEventListener('click', () => toggle($('#adLogForm').hidden));
+    $('#adLogForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const warn = $('#adLogWarn'); warn.hidden = true;
+      const fail = (text) => { warn.textContent = text; warn.hidden = false; };
+      const date = $('#adLogDate').value;
+      if (!form.kind) return fail('무엇을 바꿨는지 골라 주세요.');
+      if (!date) return fail('바꾼 날짜를 골라 주세요.');
+      const button = $('#adLogSave'); button.disabled = true;
+      try {
+        const response = await api('ad_change_log', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ change_date: date, kind: form.kind, memo: $('#adLogMemo').value.trim() }) });
+        if (!response.ok) return fail('저장하지 못했어요. 다시 눌러 주세요.');
+        toggle(false);
+        await reload();
+      } catch { fail('연결이 끊겼어요. 다시 눌러 주세요.'); } finally { button.disabled = false; }
+    });
   }
 
   // ---------- 네이버 자세히 보기(저장하지 않고 바로 조회) ----------
@@ -440,7 +533,8 @@
     const f = state.filters;
     const base = adFilterFor(ctx.range);
     const names = [...Ad.REGIONS];
-    if (data().ads.some((r) => r.target_region === '기타')) names.push('기타');
+    // 서울 지역과 "기타"는 기록이 있을 때만 줄을 만든다(없는 지역이 "광고 기록이 없는 지역"에 길게 나열되지 않게).
+    for (const extra of [...Ad.EXTRA_REGIONS, '기타']) if (data().ads.some((r) => r.target_region === extra)) names.push(extra);
     return names.map((region) => {
       const s = Ad.summarize(Ad.filterRows(data().ads, { ...base, region }));
       const direct = Ad.directMetrics(salesIn(ctx.range, { region }), s.spend);
@@ -637,7 +731,7 @@
   // 서버 함수 호출(키는 서버에만 있고, 여기서는 로그인 토큰만 보낸다).
   async function invokeFunction(name, body) {
     // 이 컴퓨터의 로컬 서버(tools/local-erp-server.js)로 열었으면 그 서버의 함수를 부른다. 이때는 로그인 토큰도 보내지 않는다.
-    const local = window.LOCAL_FUNCTIONS_URL;
+    const local = name === 'ad-sync-google' ? '' : window.LOCAL_FUNCTIONS_URL;
     const response = await fetch(`${local || config.supabaseUrl}/functions/v1/${name}`, {
       method: 'POST',
       headers: local ? { 'Content-Type': 'application/json' } : { apikey: config.supabasePublishableKey, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
@@ -703,10 +797,53 @@
     const history = Ad.filterRows(data().ads, { platform: f.platform });
     return { range, prevRange, cur, prev: Ad.filterRows(data().ads, adFilterFor(prevRange)), comparable: Ad.previousCovered(history, cur, prevRange) };
   }
+
+  // 구글 값은 서버에서만 받아 보며, 연결 전에는 0원이 아닌 미확인으로 표시한다.
+  function renderGoogle() {
+    const g = state.google;
+    const detail = g.result?.detail;
+    const rows = Array.isArray(detail?.rows) ? detail.rows : [];
+    const status = $('#adGoogleStatus');
+    const acct = detail?.accountName ? `연결된 구글 계정: ${detail.accountName}. ` : '';
+    status.textContent = g.loading ? '구글 광고 실적을 불러오는 중이에요…' : g.result?.message || (g.result?.connected ? (rows.length ? `${acct}선택한 기간의 구글 광고 실적이에요.${detail.truncated ? ' 조회 한도에 도달하여 아래 숫자는 일부 실적의 합계예요.' : ''}${detail.timeZone ? ` 기준 시간대: ${detail.timeZone}` : ''}` : `${acct}선택한 기간에 광고 실적이 없어요.`) : '아직 연결되지 않았어요. 구글 계정과 연결 서비스 준비가 필요해요.');
+    $('#adGoogleRetry').disabled = g.loading;
+    const kpi = $('#adGoogleKpi');
+    const table = $('#adGoogleTable');
+    const body = $('#adGoogleBody');
+    const now = $('#adGoogleNow');
+    if (!detail) { kpi.replaceChildren(); table.replaceChildren(); body.replaceChildren(); now.replaceChildren(); now.hidden = true; return; }
+    // 실적이 0이어도 지도·소재·상태는 보여 준다. 그리기는 ad-google-view.js가 맡는다.
+    const parts = window.AdGoogleView.render({ el, fmtInt, fmtPct, renderTable, makeChips, kpiCard, pairChart, shareStats }, detail, rows, { rerender: renderGoogle });
+    now.replaceChildren(...parts.now.childNodes); now.hidden = parts.now.hidden;
+    kpi.replaceChildren(...parts.kpi);
+    body.replaceChildren(...parts.body);
+    const statusLabel = { ENABLED: '사용 중', PAUSED: '일시중지', REMOVED: '삭제됨' };
+    renderTable(table, ['날짜', '캠페인', '현재 상태', '노출', '클릭', '광고비', '전환'], rows.map((row) => ({ cells: [row.date || '—', row.campaign || '—', statusLabel[row.status] || '확인 필요', fmtInt(Number(row.impressions)), fmtInt(Number(row.clicks)), parts.money(Number(row.costMicros) / 1000000), Number(row.conversions || 0).toLocaleString('ko-KR')] })), '실적이 없어요.');
+  }
+
+  async function loadGoogle(range) {
+    const g = state.google; const key = `${range.from}:${range.to}`;
+    if (g.key === key) return;
+    g.key = key; const request = ++g.request; g.loading = true; g.result = null; renderGoogle();
+    let result;
+    try { result = await window.AdApi.fetchGoogleDetail({ from: range.from, to: range.to }, invokeFunction); }
+    catch { result = { connected: false, detail: null, message: '구글 광고를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.' }; }
+    if (request !== g.request) return;
+    g.result = result; g.loading = false;
+    if (state.filters.platform === 'google') renderGoogle();
+  }
   function renderAll() {
     if (!$('#adEfficiency')) return;
+    const googleSelected = state.filters.platform === 'google';
+    $('#adEfficiency').classList.toggle('show-google-only', googleSelected);
+    $('#adGoogleDetail').hidden = !googleSelected;
+    if (!googleSelected && state.google.key) { state.google.request += 1; state.google.key = ''; state.google.loading = false; state.google.result = null; }
     renderMode();
     const ctx = buildContext();
+    if (googleSelected) {
+      if (!ctx.range) { state.google.request += 1; state.google.key = ''; state.google.loading = false; state.google.result = { message: '기간을 확인해 주세요.' }; renderGoogle(); return; }
+      renderGoogle(); loadGoogle(ctx.range); return;
+    }
     renderKpi(ctx); renderAb(); renderNaverDetail(); renderDaangnDetail(); renderTrend(ctx); renderRegionTable(ctx); renderInsights(ctx);
     renderExperiments();
     if (state.syncApiButton) state.syncApiButton();
@@ -716,13 +853,14 @@
     if (state.started || currentProfile?.role !== 'admin' || !$('#adEfficiency')) return;
     state.started = true;
     state.abStart = savedAbStart();
-    renderFilters(); initExperimentForm();
+    renderFilters(); initExperimentForm(); initLogForm();
     // 네이버 연결 확인은 광고 효율 메뉴를 처음 열 때만 한다(다른 화면에서 서버 함수를 부르지 않는다).
     // 두 번째부터는 메뉴를 열 때 자세한 값만 새로 불러온다.
     $('#adNav').addEventListener('click', () => { if (!state.naver.checked) { state.naver.checked = true; renderApiStatus(); } else loadNaverDetail(); });
     $('#adAbStart').addEventListener('change', () => saveAbStart($('#adAbStart').value));
     $('#adAbAuto').addEventListener('click', () => saveAbStart(''));
     $('#adKeywordMore').addEventListener('click', () => { state.daangn.all = !state.daangn.all; renderDaangnDetail(); });
+    $('#adGoogleRetry').addEventListener('click', () => { state.google.key = ''; renderAll(); });
     ['#adFrom', '#adTo'].forEach((selector) => $(selector).addEventListener('input', () => { state.filters.from = $('#adFrom').value; state.filters.to = $('#adTo').value; renderAll(); }));
     $('#adNav').addEventListener('click', reload);
     // 접혀 있을 때는 폭을 알 수 없으니 펼치면 그 폭에 맞춰 다시 그린다.
