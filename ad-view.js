@@ -804,7 +804,8 @@
     const detail = g.result?.detail;
     const rows = Array.isArray(detail?.rows) ? detail.rows : [];
     const status = $('#adGoogleStatus');
-    status.textContent = g.loading ? '구글 광고 실적을 불러오는 중이에요…' : g.result?.message || (g.result?.connected ? (rows.length ? `선택한 기간의 구글 광고 실적이에요.${detail.truncated ? ' 조회 한도에 도달하여 아래 숫자는 일부 실적의 합계예요.' : ''}${detail.timeZone ? ` 기준 시간대: ${detail.timeZone}` : ''}` : '선택한 기간에 광고 실적이 없어요.') : '아직 연결되지 않았어요. 구글 계정과 연결 서비스 준비가 필요해요.');
+    const acct = detail?.accountName ? `연결된 구글 계정: ${detail.accountName}. ` : '';
+    status.textContent = g.loading ? '구글 광고 실적을 불러오는 중이에요…' : g.result?.message || (g.result?.connected ? (rows.length ? `${acct}선택한 기간의 구글 광고 실적이에요.${detail.truncated ? ' 조회 한도에 도달하여 아래 숫자는 일부 실적의 합계예요.' : ''}${detail.timeZone ? ` 기준 시간대: ${detail.timeZone}` : ''}` : `${acct}선택한 기간에 광고 실적이 없어요.`) : '아직 연결되지 않았어요. 구글 계정과 연결 서비스 준비가 필요해요.');
     $('#adGoogleRetry').disabled = g.loading;
     const kpi = $('#adGoogleKpi');
     const table = $('#adGoogleTable');

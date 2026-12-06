@@ -5,7 +5,7 @@ const http = require('node:http');
 const { spawn } = require('node:child_process');
 
 const base = 'http://127.0.0.1:4203';
-const reply = { connected: true, detail: { currencyCode: 'USD', timeZone: 'Asia/Seoul', rows: [{ date: '2026-12-01', campaign: '검색 광고', status: 'ENABLED', impressions: 100, clicks: 5, costMicros: 12500000, conversions: 1.5 }, { date: '2026-12-02', campaign: '검색 광고', status: 'ENABLED', impressions: 40, clicks: 0, costMicros: 0, conversions: 0 }], hours: [{ name: '9', impressions: 30, clicks: 2, costMicros: 5000000 }, { name: '21', impressions: 110, clicks: 3, costMicros: 7500000 }], weekdays: [{ name: 'MONDAY', impressions: 70, clicks: 3 }, { name: 'SUNDAY', impressions: 70, clicks: 2 }], devices: [{ name: 'MOBILE', impressions: 120, clicks: 5 }, { name: 'DESKTOP', impressions: 20, clicks: 0 }], keywords: [{ name: '동물약국', match: 'EXACT', impressions: 60, clicks: 4, costMicros: 9000000 }], searchTerms: [{ name: '강아지 약', impressions: 25, clicks: 1, costMicros: 2000000 }], failed: [] } };
+const reply = { connected: true, detail: { accountName: '구민동물약국', currencyCode: 'USD', timeZone: 'Asia/Seoul', rows: [{ date: '2026-12-01', campaign: '검색 광고', status: 'ENABLED', impressions: 100, clicks: 5, costMicros: 12500000, conversions: 1.5 }, { date: '2026-12-02', campaign: '검색 광고', status: 'ENABLED', impressions: 40, clicks: 0, costMicros: 0, conversions: 0 }], hours: [{ name: '9', impressions: 30, clicks: 2, costMicros: 5000000 }, { name: '21', impressions: 110, clicks: 3, costMicros: 7500000 }], weekdays: [{ name: 'MONDAY', impressions: 70, clicks: 3 }, { name: 'SUNDAY', impressions: 70, clicks: 2 }], devices: [{ name: 'MOBILE', impressions: 120, clicks: 5 }, { name: 'DESKTOP', impressions: 20, clicks: 0 }], keywords: [{ name: '동물약국', match: 'EXACT', impressions: 60, clicks: 4, costMicros: 9000000 }], searchTerms: [{ name: '강아지 약', impressions: 25, clicks: 1, costMicros: 2000000 }], failed: [] } };
 async function waitServer() {
   for (let i = 0; i < 50; i++) {
     if (await new Promise((resolve) => http.get(base, (r) => { r.resume(); resolve(true); }).on('error', () => resolve(false)))) return;
@@ -50,6 +50,7 @@ async function waitServer() {
       assert.equal(await page.locator('#adGoogleCampaigns tbody tr').count(), 1);
       assert.match(await page.locator('#adGoogleKpi').innerText(), /3\.6%/);
       assert.match(await page.locator('#adGoogleStatus').innerText(), /Asia\/Seoul/);
+      assert.match(await page.locator('#adGoogleStatus').innerText(), /연결된 구글 계정: 구민동물약국/);
       assert.equal(await page.locator('#adGoogleTable tbody tr').count(), 2);
       assert.match(await page.locator('#adGoogleTable thead').innerText(), /현재 상태/);
       assert.match(await page.locator('#adGoogleTable tbody').innerText(), /사용 중/);
@@ -64,9 +65,9 @@ async function waitServer() {
       assert.equal(await page.locator('#adGoogleWeek').count(), 0);
       assert.match(await page.locator('#adGoogleKeywords').innerText(), /아직 기록이 없어요/);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}px 가로 넘침(일부 없음)`);
-      await page.evaluate(() => { window.AdApi.fetchGoogleDetail = async () => ({ connected: true, detail: { rows: [] } }); });
+      await page.evaluate(() => { window.AdApi.fetchGoogleDetail = async () => ({ connected: true, detail: { rows: [], accountName: '구민동물약국' } }); });
       await page.locator('#adGoogleRetry').click();
-      await page.getByText('선택한 기간에 광고 실적이 없어요.').waitFor();
+      await page.getByText('연결된 구글 계정: 구민동물약국. 선택한 기간에 광고 실적이 없어요.').waitFor();
       await page.evaluate(() => { window.AdApi.fetchGoogleDetail = async () => ({ connected: true, detail: null, message: '구글 광고를 불러오지 못했어요.' }); });
       await page.locator('#adGoogleRetry').click();
       await page.getByText('구글 광고를 불러오지 못했어요.').waitFor();

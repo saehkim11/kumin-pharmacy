@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { fetchGoogleDetail } = require('../ad-api.js');
 (async () => {
-  const { validRange, makeQuery, mapResponse, makeBreakdownQueries, mapBreakdown, BREAKDOWNS } = await import('../supabase/functions/ad-sync-google/mapping.mjs');
+  const { validRange, makeQuery, mapResponse, makeBreakdownQueries, mapBreakdown, BREAKDOWNS, ACCOUNT_QUERY, mapAccount } = await import('../supabase/functions/ad-sync-google/mapping.mjs');
   assert.equal(validRange('2026-02-30', '2026-03-01'), false);
   assert.equal(validRange('2026-01-01', '2027-01-02'), false);
   assert.throws(() => makeQuery("2026-01-01' OR 1=1", '2026-01-02'));
@@ -25,6 +25,10 @@ const { fetchGoogleDetail } = require('../ad-api.js');
   assert.deepEqual(mapBreakdown('keywords', []), []);
   assert.throws(() => mapBreakdown('hours', {}));
   assert.throws(() => mapBreakdown('nope', []));
+  assert.match(ACCOUNT_QUERY, /^SELECT customer\.descriptive_name/);
+  assert.deepEqual(mapAccount([{ results: [{ customer: { descriptiveName: '구민동물약국', currencyCode: 'KRW', timeZone: 'Asia/Seoul' } }] }]), { accountName: '구민동물약국', currencyCode: 'KRW', timeZone: 'Asia/Seoul' });
+  assert.equal(mapAccount([]).accountName, null);
+  assert.throws(() => mapAccount({}));
   assert.equal((await fetchGoogleDetail({}, async () => ({ status: 404 }))).connected, false);
   const failure = await fetchGoogleDetail({}, async () => ({ status: 502, body: { connected: true, detail: null, message: '실패' } }));
   assert.equal(failure.connected, true);

@@ -52,3 +52,11 @@ export function mapBreakdown(kind, batches) {
   const list = [...map.values()];
   return kind === 'keywords' || kind === 'searchTerms' ? list.sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks).slice(0, 100) : list;
 }
+
+// 연결된 광고 계정의 이름·통화·시간대. 실적이 없어도 한 줄이 나오므로 엉뚱한 계정이 연결됐는지 바로 알 수 있다.
+export const ACCOUNT_QUERY = 'SELECT customer.descriptive_name, customer.currency_code, customer.time_zone FROM customer LIMIT 1';
+export function mapAccount(batches) {
+  if (!Array.isArray(batches)) throw new Error('invalid response');
+  const customer = batches.flatMap((batch) => Array.isArray(batch.results) ? batch.results : [])[0]?.customer;
+  return { accountName: customer?.descriptiveName || null, currencyCode: customer?.currencyCode || null, timeZone: customer?.timeZone || null };
+}

@@ -1,5 +1,5 @@
 // 관리자 전용 Google Ads 읽기 전용 보고서. 비밀값은 서버 환경변수에만 보관한다.
-import { validRange, makeQuery, mapResponse, makeBreakdownQueries, mapBreakdown, BREAKDOWNS } from './mapping.mjs';
+import { validRange, makeQuery, mapResponse, makeBreakdownQueries, mapBreakdown, BREAKDOWNS, ACCOUNT_QUERY, mapAccount } from './mapping.mjs';
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 async function isAdmin(req: Request) {
@@ -40,6 +40,11 @@ Deno.serve(async (req) => {
       if (!res.ok) throw new Error(kind);
       return mapBreakdown(kind, await res.json());
     }));
+    // 계정 이름은 실적이 없어도 알려 준다. 실패해도 나머지 화면은 그대로 보여 준다.
+    try {
+      const acc = await fetch(`https://googleads.googleapis.com/v26/customers/${customerId}/googleAds:searchStream`, { method: 'POST', headers, body: JSON.stringify({ query: ACCOUNT_QUERY }) });
+      if (acc.ok) { const info = mapAccount(await acc.json()); detail.accountName = info.accountName; detail.currencyCode = detail.currencyCode || info.currencyCode; detail.timeZone = detail.timeZone || info.timeZone; }
+    } catch { /* 이름 없이 보여 준다 */ }
     detail.failed = [];
     BREAKDOWNS.forEach((kind: string, index: number) => { const r = extras[index]; if (r.status === 'fulfilled') detail[kind] = r.value; else { detail[kind] = []; detail.failed.push(kind); } });
     return json({ connected: true, detail, message: '' });
