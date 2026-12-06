@@ -810,43 +810,15 @@
     const kpi = $('#adGoogleKpi');
     const table = $('#adGoogleTable');
     const body = $('#adGoogleBody');
-    if (!detail || !rows.length) { kpi.replaceChildren(); table.replaceChildren(); body.replaceChildren(); return; }
-    const view = Ad.googleDetailView(detail);
-    const t = view.totals;
-    const currency = /^[A-Z]{3}$/.test(detail.currencyCode || '') ? detail.currencyCode : '';
-    const money = (value) => currency ? `${Number(value).toLocaleString('ko-KR', { maximumFractionDigits: 2 })} ${currency}` : '—';
-    const micros = (value) => money(Number(value) / 1000000);
-    kpi.replaceChildren(
-      kpiCard('광고비', micros(t.costMicros)), kpiCard('노출', `${fmtInt(t.impressions)}회`),
-      kpiCard('클릭', `${fmtInt(t.clicks)}회`, `클릭률 ${t.ctr === null ? '—' : fmtPct(t.ctr)}`),
-      kpiCard('클릭당 광고비', t.cpcMicros === null ? '—' : micros(t.cpcMicros)),
-      kpiCard('전환', `${Number(t.conversions.toFixed(2)).toLocaleString('ko-KR')}건`)
-    );
+    const now = $('#adGoogleNow');
+    if (!detail) { kpi.replaceChildren(); table.replaceChildren(); body.replaceChildren(); now.replaceChildren(); now.hidden = true; return; }
+    // 실적이 0이어도 지도·소재·상태는 보여 준다. 그리기는 ad-google-view.js가 맡는다.
+    const parts = window.AdGoogleView.render({ el, fmtInt, fmtPct, renderTable, makeChips, kpiCard, pairChart, shareStats }, detail, rows, { rerender: renderGoogle });
+    now.replaceChildren(...parts.now.childNodes); now.hidden = parts.now.hidden;
+    kpi.replaceChildren(...parts.kpi);
+    body.replaceChildren(...parts.body);
     const statusLabel = { ENABLED: '사용 중', PAUSED: '일시중지', REMOVED: '삭제됨' };
-    const children = [];
-    if (view.summary) children.push(el('p', 'ad-note', view.summary));
-    if (view.days.length > 1) children.push(el('h4', 'ad-naver-title', '날짜별 노출·클릭 (날짜는 일)'), pairChart('adGoogleDays', '날짜별', view.days.map((d) => ({ ...d, label: String(Number(d.date.slice(8))) })), fmtInt));
-    if (view.hours.length) children.push(el('h4', 'ad-naver-title', '시간대별 노출·클릭'), pairChart('adGoogleHours', '시간대별', view.hours.map((h) => ({ ...h, label: String(h.hour) })), fmtInt));
-    const pair = el('div', 'ad-stat-pair');
-    if (view.devices.length) pair.append(shareStats('기기', view.devices));
-    if (pair.childElementCount) children.push(pair);
-    if (view.weekdays.length) children.push(el('h4', 'ad-naver-title', '요일별 노출·클릭'), pairChart('adGoogleWeek', '요일별', view.weekdays));
-    const campaignTable = el('table', 'ad-table'); campaignTable.id = 'adGoogleCampaigns';
-    renderTable(campaignTable, ['캠페인', '현재 상태', '노출', '클릭', '클릭률', '광고비', '전환'], view.campaigns.map((c) => ({ cells: [c.name || '—', statusLabel[c.status] || '확인 필요', fmtInt(c.impressions), fmtInt(c.clicks), c.ctr === null ? '—' : fmtPct(c.ctr), micros(c.costMicros), Number(c.conversions.toFixed(2)).toLocaleString('ko-KR')] })), '캠페인이 없어요.');
-    const wrapOf = (node) => { const w = el('div', 'table-wrap'); w.append(node); return w; };
-    children.push(el('h4', 'ad-naver-title', '캠페인별 실적'), wrapOf(campaignTable));
-    const termTable = (id, firstHeader, list, withMatch) => {
-      const node = el('table', 'ad-table'); node.id = id;
-      renderTable(node, withMatch ? [firstHeader, '일치 방식', '노출', '클릭', '클릭률', '광고비'] : [firstHeader, '노출', '클릭', '클릭률', '광고비'],
-        list.slice(0, KEYWORD_ROWS).map((k) => ({ cells: [k.label, ...(withMatch ? [k.match || '—'] : []), fmtInt(k.impressions), fmtInt(k.clicks), k.ctr === null ? '—' : fmtPct(k.ctr), micros(k.costMicros)] })), '아직 기록이 없어요.');
-      return wrapOf(node);
-    };
-    children.push(el('h4', 'ad-naver-title', '검색어 (사람들이 실제로 친 말)'), termTable('adGoogleSearchTerms', '검색어', view.searchTerms, false));
-    children.push(el('h4', 'ad-naver-title', '등록한 키워드'), termTable('adGoogleKeywords', '키워드', view.keywords, true));
-    const names = { hours: '시간대', weekdays: '요일', devices: '기기', keywords: '키워드', searchTerms: '검색어' };
-    if (view.failed.length) children.push(el('p', 'ad-note', `일부 값은 받지 못했어요: ${view.failed.map((k) => names[k] || k).join(', ')}`));
-    body.replaceChildren(...children);
-    renderTable(table, ['날짜', '캠페인', '현재 상태', '노출', '클릭', '광고비', '전환'], rows.map((row) => ({ cells: [row.date || '—', row.campaign || '—', statusLabel[row.status] || '확인 필요', fmtInt(Number(row.impressions)), fmtInt(Number(row.clicks)), money(Number(row.costMicros) / 1000000), Number(row.conversions || 0).toLocaleString('ko-KR')] })), '실적이 없어요.');
+    renderTable(table, ['날짜', '캠페인', '현재 상태', '노출', '클릭', '광고비', '전환'], rows.map((row) => ({ cells: [row.date || '—', row.campaign || '—', statusLabel[row.status] || '확인 필요', fmtInt(Number(row.impressions)), fmtInt(Number(row.clicks)), parts.money(Number(row.costMicros) / 1000000), Number(row.conversions || 0).toLocaleString('ko-KR')] })), '실적이 없어요.');
   }
 
   async function loadGoogle(range) {

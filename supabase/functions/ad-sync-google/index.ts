@@ -1,5 +1,5 @@
 // 관리자 전용 Google Ads 읽기 전용 보고서. 비밀값은 서버 환경변수에만 보관한다.
-import { validRange, makeQuery, mapResponse, makeBreakdownQueries, mapBreakdown, BREAKDOWNS, ACCOUNT_QUERY, mapAccount } from './mapping.mjs';
+import { validRange, makeQuery, mapResponse, makeBreakdownQueries, mapBreakdown, BREAKDOWNS, ACCOUNT_QUERY, mapAccount, EXTRA_KINDS, makeExtraQueries, mapExtra, resolveCombos } from './mapping.mjs';
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 async function isAdmin(req: Request) {
@@ -35,11 +35,17 @@ Deno.serve(async (req) => {
     const detail: any = mapResponse(await response.json());
     // 시간대·요일·기기·키워드·검색어는 보조 정보라 하나가 실패해도 나머지는 보여 준다(실패한 이름은 failed에 담는다).
     const queries: Record<string, string> = makeBreakdownQueries(input.from, input.to);
-    const extras = await Promise.allSettled(BREAKDOWNS.map(async (kind: string) => {
-      const res = await fetch(`https://googleads.googleapis.com/v26/customers/${customerId}/googleAds:searchStream`, { method: 'POST', headers, body: JSON.stringify({ query: queries[kind] }) });
+    const extraQueries: Record<string, string> = makeExtraQueries(input.from, input.to);
+    const run = async (kind: string, query: string, map: (kind: string, body: any) => unknown) => {
+      const res = await fetch(`https://googleads.googleapis.com/v26/customers/${customerId}/googleAds:searchStream`, { method: 'POST', headers, body: JSON.stringify({ query }) });
       if (!res.ok) throw new Error(kind);
-      return mapBreakdown(kind, await res.json());
-    }));
+      return map(kind, await res.json());
+    };
+    // 읽기 전용 조회를 한꺼번에 병렬로 보낸다. 하나가 실패해도 나머지는 그대로 돌려준다.
+    const [extras, more] = await Promise.all([
+      Promise.allSettled(BREAKDOWNS.map((kind: string) => run(kind, queries[kind], mapBreakdown))),
+      Promise.allSettled(EXTRA_KINDS.map((kind: string) => run(kind, extraQueries[kind], mapExtra)))
+    ]);
     // 계정 이름은 실적이 없어도 알려 준다. 실패해도 나머지 화면은 그대로 보여 준다.
     try {
       const acc = await fetch(`https://googleads.googleapis.com/v26/customers/${customerId}/googleAds:searchStream`, { method: 'POST', headers, body: JSON.stringify({ query: ACCOUNT_QUERY }) });
@@ -47,6 +53,11 @@ Deno.serve(async (req) => {
     } catch { /* 이름 없이 보여 준다 */ }
     detail.failed = [];
     BREAKDOWNS.forEach((kind: string, index: number) => { const r = extras[index]; if (r.status === 'fulfilled') detail[kind] = r.value; else { detail[kind] = []; detail.failed.push(kind); } });
+    EXTRA_KINDS.forEach((kind: string, index: number) => { const r = more[index]; if (r.status === 'fulfilled') detail[kind] = r.value; else { detail[kind] = kind === 'extraMetrics' ? null : []; detail.failed.push(kind); } });
+    // 소재 번호를 글자로 바꾼 뒤 번호표는 화면으로 보내지 않는다.
+    detail.topCombinations = resolveCombos(detail.topCombinations, detail.assetLookup);
+    delete detail.assetLookup;
+    detail.failed = detail.failed.filter((k: string) => k !== 'assetLookup');
     return json({ connected: true, detail, message: '' });
   } catch { return json({ connected: true, detail: null, message: '구글 광고에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.' }, 502); }
 });
