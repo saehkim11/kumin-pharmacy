@@ -764,3 +764,24 @@ html[data-theme="dark"] .ad-gwarn{background:#3a2b12;color:#ffd699}
 html[data-theme="dark"] .ad-gnow-value.is-good{color:#8ee0b6}html[data-theme="dark"] .ad-gnow-value.is-bad{color:#ffb4b4}html[data-theme="dark"] .ad-gnow-value.is-wait,html[data-theme="dark"] .ad-gnow-value.is-warn{color:#ffd699}
 @media(max-width:1000px){.ad-gextra{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.ad-gextra{grid-template-columns:1fr}.ad-geo{gap:4px;grid-auto-rows:minmax(60px,auto)}.ad-geo-name{font-size:13px}.ad-geo-num{font-size:12px}.ad-gsec{padding:12px}.ad-gtable th,.ad-gtable td{padding:9px 3px;font-size:13px}}
+/* 반려동물 등록 창: 이미 등록된 보호자·같은 이름 알림 */
+.pet-owner-matches,.pet-owner-picked,.pet-dup-notice{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.pet-owner-matches-title,.pet-dup-title{margin:0 0 10px;font-size:15px;font-weight:700;color:var(--ink);line-height:1.6}
+.pet-owner-card{display:grid;gap:4px;width:100%;margin:0 0 8px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--white);color:var(--ink);font:inherit;text-align:left;cursor:pointer;min-height:56px}
+.pet-owner-card:last-child{margin-bottom:0}
+.pet-owner-card:hover,.pet-owner-card:focus-visible{border-color:var(--blue);background:var(--blue-soft);outline:3px solid rgba(47,111,237,.2)}
+.pet-owner-card b{font-size:16px}
+.pet-owner-card span{color:var(--muted);font-size:14px;line-height:1.5}
+.pet-owner-card em{color:var(--blue);font-size:14px;font-style:normal;font-weight:800}
+.pet-owner-picked{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border-color:var(--blue);background:var(--blue-soft);font-size:15px;font-weight:700;color:var(--ink);line-height:1.6}
+.pet-owner-change,.pet-dup-open{min-height:44px;padding:8px 14px;border:1px solid var(--blue);border-radius:8px;background:var(--white);color:var(--blue);font:inherit;font-size:14px;font-weight:800;cursor:pointer}
+.pet-dup-notice{border-color:#e0a63a;background:#fff8e8}
+.pet-dup-title.is-blocked{color:#a13d00}
+.pet-dup-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid #f0dfb8;font-size:14px;color:var(--ink)}
+.pet-new-form .pet-new-actions .login-button:disabled{background:#d7dee9;color:#67748a;cursor:not-allowed}
+html[data-theme="dark"] .pet-dup-notice{border-color:#8a6a24;background:#2b2412}
+html[data-theme="dark"] .pet-dup-title.is-blocked{color:#ffb680}
+html[data-theme="dark"] .pet-dup-row{border-top-color:#4a3d1c}
+html[data-theme="dark"] .pet-owner-card,html[data-theme="dark"] .pet-owner-change,html[data-theme="dark"] .pet-dup-open{background:#172235}
+@media(max-width:560px){.pet-owner-picked{display:grid}.pet-owner-change,.pet-dup-open{width:100%}}
+.pet-owner-matches[hidden],.pet-owner-picked[hidden],.pet-dup-notice[hidden]{display:none!important}

@@ -12,7 +12,7 @@
     "qa:smoke": "playwright test --config=playwright.ci.config.js",
     "qa:ci": "npm run qa:static && npm run qa:unit && npm run qa:smoke",
     "test": "npm run qa:ci",
-    "qa:unit": "node tests/qr-code.test.cjs && node tests/messaging-core.test.cjs && node tests/ad-api.test.cjs && node tests/ad-google.test.cjs && node tests/intro-page.test.cjs"
+    "qa:unit": "node tests/qr-code.test.cjs && node tests/messaging-core.test.cjs && node tests/ad-api.test.cjs && node tests/ad-google.test.cjs && node tests/intro-page.test.cjs && node tests/pet-registration-core.test.cjs"
   },
   "keywords": [],
   "author": "",
