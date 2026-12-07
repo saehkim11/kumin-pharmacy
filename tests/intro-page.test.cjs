@@ -9,8 +9,19 @@ assert.match(html, /<meta name="viewport"/);
 assert.match(html, /<title>[^<]*구민동물약국[^<]*<\/title>/);
 assert.match(html, /<meta name="description" content="[^"]+"/);
 assert.equal((html.match(/<h1[ >]/g) || []).length, 1, 'h1은 하나');
-const scripts = [...html.matchAll(/<script([^>]*)>/gi)].map((m) => m[1]);
-assert.ok(scripts.every((attrs) => /type="application\/ld\+json"/.test(attrs)), '실행되는 스크립트 없음(구조화 정보만 허용)');
+// 스크립트는 허용 목록만: 구조화 정보, 구글 광고 태그(정해진 주소 1개), 그 태그를 설정·전환 기록하는 인라인 코드.
+const scripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)].map((m) => ({ attrs: m[1], body: m[2] }));
+const ADS_TAG = /^\s*async src="https:\/\/www\.googletagmanager\.com\/gtag\/js\?id=AW-18616843772"\s*$/;
+scripts.forEach(({ attrs, body }) => {
+  const isLd = /type="application\/ld\+json"/.test(attrs);
+  const isTag = ADS_TAG.test(attrs) && body.trim() === '';
+  const isInline = attrs.trim() === '' && body.trim() !== '' && !/src=/.test(attrs);
+  assert.ok(isLd || isTag || isInline, `허용되지 않은 스크립트: ${attrs.trim() || '(인라인)'}`);
+  if (isInline) assert.equal(/fetch\(|XMLHttpRequest|localStorage|sessionStorage|document\.cookie|import\(|eval\(|new Function|supabase|apikey/i.test(body), false, '인라인 스크립트는 서버 통신·저장·연결 정보를 쓰지 않는다');
+});
+assert.equal(scripts.filter((s) => ADS_TAG.test(s.attrs)).length, 1, '구글 광고 태그는 한 번만');
+assert.equal((html.match(/googletagmanager\.com/g) || []).length, 1, '외부 도메인은 구글 태그 하나뿐');
+assert.equal((html.match(/AW-\d+/g) || []).every((id) => id === 'AW-18616843772'), true, '구글 광고 번호는 하나뿐');
 assert.equal(/config\.js|supabase|apikey|anon/i.test(html), false, '연결 정보 없음');
 const links = [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]); // 화면에 보이는 링크만
 assert.ok(links.length >= 2);
