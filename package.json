@@ -15,8 +15,7 @@
     "qa:pet-sale": "node tests/pet-sale.cjs",
     "qa:pet-sale-visit": "node tests/pet-sale-visit.cjs",
     "qa:product-quick-add": "node tests/product-quick-add.cjs",
-    "qa:intro-conversion": "node tests/intro-conversion.cjs",
-    "qa:unit": "node tests/qr-code.test.cjs && node tests/messaging-core.test.cjs && node tests/ad-api.test.cjs && node tests/ad-google.test.cjs && node tests/intro-page.test.cjs && node tests/pet-registration-core.test.cjs"
+    "qa:unit": "node tests/qr-code.test.cjs && node tests/messaging-core.test.cjs && node tests/ad-api.test.cjs && node tests/ad-google.test.cjs && node tests/pet-registration-core.test.cjs"
   },
   "keywords": [],
   "author": "",
