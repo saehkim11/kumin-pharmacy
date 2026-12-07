@@ -31,6 +31,14 @@
     "knowsAbout": ["강아지 처방약 조제", "고양이 처방약 조제", "심장사상충 예방약", "구충제", "벼룩·진드기 예방약", "심장약", "신장약", "당뇨약", "피부약", "안약", "수액"]
   }
   </script>
+  <!-- Google 태그: 광고 효과(전화·길찾기 클릭) 측정용 -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=AW-18616843772"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'AW-18616843772');
+  </script>
   <style>
     :root { --bg: #f6f8fb; --card: #ffffff; --ink: #14213d; --muted: #4a5568; --line: #d9e1ec; --brand: #1e5fd8; --brand-ink: #ffffff; }
     * { box-sizing: border-box; }
@@ -134,5 +142,19 @@
     <p class="note">이 페이지는 약국 소개용이며, 반려동물의 진단이나 치료를 대신하지 않습니다. 몸이 많이 아픈 경우에는 가까운 동물병원에서 먼저 진료를 받아 주세요.</p>
     <footer>구민동물약국</footer>
   </main>
+  <script>
+    // 전화·네이버 지도 링크를 누르면 구글 광고 전환으로 기록한다. 이동은 막지 않고, 태그가 막혀 있어도 페이지는 그대로 동작한다.
+    (function () {
+      var CONVERSIONS = { call: 'AW-18616843772/qRrjCM7Z68YdEPz7ma1F', directions: 'AW-18616843772/bR1RCOTtksYdEPz7ma1F' };
+      document.addEventListener('click', function (event) {
+        var link = event.target && event.target.closest ? event.target.closest('a[href]') : null;
+        if (!link) return;
+        var href = link.getAttribute('href') || '';
+        var kind = href.indexOf('tel:') === 0 ? 'call' : /^https:\/\/map\.naver\.com\//.test(href) ? 'directions' : '';
+        if (!kind) return;
+        try { gtag('event', 'conversion', { send_to: CONVERSIONS[kind], transport_type: 'beacon' }); } catch (error) { /* 측정만 못 할 뿐 이동은 그대로 */ }
+      });
+    })();
+  </script>
 </body>
 </html>
