@@ -220,7 +220,7 @@
       }
       const shownAssets = ui.allAssets ? assets.items : assets.items.slice(0, ASSET_ROWS);
       const assetTable = el('table', 'ad-table ad-gassets'); assetTable.id = 'adGoogleAssets';
-      renderTable(assetTable, ['종류', '내용', '상태', '노출', '클릭', '클릭률'], shownAssets.map((a) => ({ cells: [a.fieldName, a.text || '(이미지·영상 등 글자가 없는 소재)', a.statusName || '—', fmtInt(a.impressions), fmtInt(a.clicks), pct(a.ctr)] })), '소재가 없어요.');
+      renderTable(assetTable, ['종류', '내용', '상태', '노출', '클릭', '클릭률'], shownAssets.map((a) => ({ cells: [a.fieldName, a.text || '—', a.statusName || '—', fmtInt(a.impressions), fmtInt(a.clicks), pct(a.ctr)] })), '소재가 없어요.');
       abChildren.push(wrapOf(assetTable));
       if (assets.items.length > ASSET_ROWS) {
         const btn = el('button', 'msg-choice', ui.allAssets ? '접기' : `소재 모두 보기 (${assets.items.length}개)`); btn.type = 'button';
@@ -235,7 +235,7 @@
       const box = el('div', 'ad-gcombos'); box.append(el('p', 'ad-gsmall', g.group || '묶음'));
       g.combos.forEach((c, index) => {
         const card = el('div', 'ad-gcombo'); card.append(el('strong', '', `${index + 1}번 조합`));
-        const ul = el('ul'); c.forEach((a) => ul.append(el('li', '', `${a.fieldName}: ${a.text || '(이미지·영상)'}`))); card.append(ul); box.append(card);
+        const ul = el('ul'); c.forEach((a) => ul.append(el('li', '', a.text ? `${a.fieldName}: ${a.text}` : a.fieldName))); card.append(ul); box.append(card);
       });
       abChildren.push(box);
     });
