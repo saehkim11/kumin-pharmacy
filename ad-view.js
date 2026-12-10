@@ -7,7 +7,7 @@
 
   const state = {
     loaded: false, loading: false, loadError: false,
-    real: { ads: [], sales: [], experiments: [], daangn: [], changes: [] },
+    real: { ads: [], sales: [], experiments: [], daangn: [], changes: [], google: [] },
     filters: { period: '30d', from: '', to: '', platform: 'naver' },
     regionSort: 'clicks', regionTrend: 'impressions', abStart: '', daangn: { period: '30d', sort: 'impressions', all: false }, naver: { connected: false, period: '7d', loading: false, result: null, request: 0 }, google: { key: '', request: 0, loading: false, result: null }, started: false
   };
@@ -56,14 +56,16 @@
   async function loadReal() {
     state.loading = true; state.loadError = false;
     try {
-      const [ads, attributions, experiments, daangn, changes] = await Promise.all([
+      const [ads, attributions, experiments, daangn, changes, google] = await Promise.all([
         apiAll('ad_performance?select=*&order=perf_date.asc,id.asc'),
         apiAll('sale_ad_attribution?select=sale_id,source_platform,region,confidence,ad_code,sales(sold_at,total_amount,status)&order=sale_id.asc'),
         apiAll('ad_experiments?select=*&order=start_date.desc,id.desc'),
         // 당근 검색어·시간대는 없어도 나머지 화면은 보여야 한다.
         apiAll('daangn_ad_detail?select=perf_date,kind,label,impressions,clicks,spend&order=perf_date.asc,id.asc').catch(() => []),
         // 분석 기록을 못 읽으면 그 칸에서만 알려 준다(null).
-        apiAll('ad_change_log?select=id,change_date,kind,memo&order=change_date.asc,id.asc').catch(() => null)
+        apiAll('ad_change_log?select=id,change_date,kind,memo&order=change_date.asc,id.asc').catch(() => null),
+        // 오늘 포함 5일 표용 구글 일별 저장분. 못 읽으면 그 칸만 "—"로 둔다.
+        apiAll(`ad_google_daily?select=perf_date,campaign_id,impressions,clicks,cost_micros,snapshot_at&perf_date=gte.${Ad.addDays(getLocalDate(), -6)}&order=perf_date.asc,id.asc`).catch(() => [])
       ]);
       const sales = attributions
         .filter((row) => row.sales && row.sales.status !== 'cancelled')
@@ -71,10 +73,36 @@
           sale_date: MessagingCore.toKstDate(row.sales.sold_at), sale_time: MessagingCore.toKstTime(row.sales.sold_at), amount: Number(row.sales.total_amount) || 0,
           platform: row.source_platform, region: row.region || '', confidence: row.confidence, ad_code: row.ad_code || ''
         }));
-      state.real = { ads, sales, experiments, daangn, changes };
+      state.real = { ads, sales, experiments, daangn, changes, google };
       state.loaded = true;
     } catch { state.loadError = true; }
     state.loading = false;
+  }
+
+  // 오늘 포함 5일 한눈에 표. 기간·매체 선택과 상관없이 항상 같은 5일을 보여 준다.
+  function renderFiveDays() {
+    const box = $('#adFiveDays');
+    if (!box) return;
+    if (!state.loaded) { box.replaceChildren(el('p', 'msg-hint', state.loadError ? '' : '최근 5일 광고 숫자를 불러오는 중이에요…')); return; }
+    const view = Ad.fiveDayView(data().ads, data().google, getLocalDate());
+    const cell = (v) => {
+      const td = el('td', 'ad-five-cell');
+      if (!v) { td.append(el('span', 'ad-five-none', '—')); return td; }
+      td.append(el('strong', 'ad-five-imp', `${fmtInt(v.impressions)}회`), el('span', 'ad-five-sub', `클릭 ${fmtInt(v.clicks)}회`), el('span', 'ad-five-sub', `${fmtInt(v.spend)}원`));
+      return td;
+    };
+    const table = el('table', 'ad-five-table');
+    const head = el('tr'); ['날짜', '네이버', '당근', '구글'].forEach((t) => head.append(el('th', '', t)));
+    const thead = el('thead'); thead.append(head);
+    const tbody = el('tbody');
+    view.days.forEach((d) => {
+      const tr = el('tr', d.isToday ? 'is-today' : '');
+      const th = el('th', 'ad-five-date'); th.scope = 'row'; th.append(el('span', '', d.label)); if (d.isToday) th.append(el('em', '', '오늘'));
+      tr.append(th, cell(d.naver), cell(d.daangn), cell(d.google));
+      tbody.append(tr);
+    });
+    table.append(thead, tbody);
+    box.replaceChildren(el('h3', 'ad-five-title', '최근 5일 광고 노출 (오늘 포함)'), table, el('p', 'ad-note ad-five-note', '칸마다 위에서부터 노출·클릭·광고비예요. 하루 3번 자동 저장한 값이라 오늘 숫자는 조금 늦을 수 있어요.'));
   }
 
   async function reload() { await loadReal(); renderAll(); }
@@ -841,6 +869,7 @@
     $('#adGoogleDetail').hidden = !googleSelected;
     $('#adGoogleBreakdown').hidden = !googleSelected;
     renderMode();
+    renderFiveDays();
     const ctx = buildContext();
     if (googleSelected) {
       if (!ctx.range) { state.google.request += 1; state.google.key = ''; state.google.loading = false; state.google.result = { message: '기간을 확인해 주세요.' }; renderGoogle(); return; }

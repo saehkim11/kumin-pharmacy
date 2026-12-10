@@ -119,6 +119,35 @@
     return platforms.length > 0 && platforms.every((platform) => allRows.some((row) => row.platform === platform && row.perf_date <= prevRange.from));
   }
 
+  // 오늘 포함 최근 5일, 날짜 × 매체(네이버·당근·구글)의 노출·클릭·광고비(원). 합계는 만들지 않는다.
+  // 네이버·당근은 ad_performance 줄(platform)을 날짜별로 더하고, 구글은 ad_google_daily에서 같은 날짜·캠페인의 가장 최근 저장본 한 줄만 골라 캠페인끼리 더한다.
+  // 그 날짜에 줄이 하나도 없으면 null(화면에서 "—")로 두어 0으로 오해하지 않게 한다.
+  const FIVE_DAY_WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+  function fiveDayView(ads, googleRows, today, days = 5) {
+    const dates = Array.from({ length: days }, (_, i) => addDays(today, i - (days - 1)));
+    const num = (v) => Number(v) || 0;
+    const sumPlatform = (platform, date) => {
+      const rows = (Array.isArray(ads) ? ads : []).filter((r) => r && r.platform === platform && r.perf_date === date);
+      return rows.length ? { impressions: rows.reduce((s, r) => s + num(r.impressions), 0), clicks: rows.reduce((s, r) => s + num(r.clicks), 0), spend: Math.round(rows.reduce((s, r) => s + num(r.spend), 0)) } : null;
+    };
+    const latest = new Map();
+    (Array.isArray(googleRows) ? googleRows : []).forEach((r) => {
+      if (!r || !r.perf_date) return;
+      const key = `${r.perf_date}|${r.campaign_id}`, prev = latest.get(key);
+      if (!prev || String(r.snapshot_at || '') > String(prev.snapshot_at || '')) latest.set(key, r);
+    });
+    const sumGoogle = (date) => {
+      const rows = [...latest.values()].filter((r) => r.perf_date === date);
+      return rows.length ? { impressions: rows.reduce((s, r) => s + num(r.impressions), 0), clicks: rows.reduce((s, r) => s + num(r.clicks), 0), spend: Math.round(rows.reduce((s, r) => s + num(r.cost_micros), 0) / 1000000) } : null;
+    };
+    const list = dates.map((date) => {
+      const [, month, day] = date.split('-').map(Number);
+      const weekday = FIVE_DAY_WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
+      return { date, label: `${month}/${day} (${weekday})`, isToday: date === today, naver: sumPlatform('naver', date), daangn: sumPlatform('daangn', date), google: sumGoogle(date) };
+    });
+    return { days: list, hasAny: list.some((d) => d.naver || d.daangn || d.google) };
+  }
+
   // 추이 막대그래프: 7일 이하면 하루씩, 그보다 길면 끝 날짜부터 7일씩 묶는다. 왼쪽이 과거.
   function periodBuckets(rows, range) {
     if (!range || range.from > range.to) return [];
@@ -930,7 +959,7 @@
   }
 
   return {
-    REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView, googleDetailView, googleRegionView, googleAbView, googleAssetView, googleCombinationView, googleNetworkView, googleConversionView, googleExtraView, googleAudienceView, googleStatusView, googleCampaignView, googleAssetCompareView, googleNetworkConversionView, googleInsights, googleSectionSummaries, GOOGLE_LOW_CLICKS, GOOGLE_LOW_CONVERSIONS, googleTermsView, googleRates, googleRegionName, googleFieldName, GOOGLE_AB_TARGET, GOOGLE_TERM_SORTS, GOOGLE_REGION_TILES,
+    REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView, googleDetailView, googleRegionView, googleAbView, googleAssetView, googleCombinationView, googleNetworkView, googleConversionView, googleExtraView, googleAudienceView, googleStatusView, googleCampaignView, googleAssetCompareView, googleNetworkConversionView, fiveDayView, googleInsights, googleSectionSummaries, GOOGLE_LOW_CLICKS, GOOGLE_LOW_CONVERSIONS, googleTermsView, googleRates, googleRegionName, googleFieldName, GOOGLE_AB_TARGET, GOOGLE_TERM_SORTS, GOOGLE_REGION_TILES,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare, 
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows
   };
