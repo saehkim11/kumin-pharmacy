@@ -707,8 +707,35 @@ html[data-theme="dark"] .ad-badge.is-good,html[data-theme="dark"] .ad-delta.is-u
 @media(max-width:560px){.ad-kpi{grid-template-columns:1fr}.ad-form-grid{grid-template-columns:1fr}.ad-kpi-value{font-size:24px}.ad-filters select{width:100%}.ad-form .login-button{width:100%}}
 
 .ad-note{margin:8px 2px 0;color:var(--muted);font-size:13px;line-height:1.6}
-.view.show-google-only > :not(.ad-top):not(#adGoogleDetail) { display: none !important; }
+.view.show-google-only > :not(.ad-top, #adGoogleDetail, #adGoogleBreakdown, #adReview) { display: none !important; }
 .view.show-google-only .ad-mode { display: none; }
+.ad-kpi-coverage{grid-column:1/-1}
+#adReview [hidden], #adReview[hidden], #adGoogleBreakdown[hidden]{display:none!important}
+.ad-review-head,.ad-review-files{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ad-review-head h3,.ad-review-card h4{margin:0}
+.ad-review-head .ad-note{margin:5px 0 0}
+.ad-review-head .login-button,.ad-review-form .login-button{width:auto;min-height:44px}
+.ad-review-files{justify-content:flex-start;margin-top:16px}
+.ad-review-files button,.ad-review-card button,.ad-review-form button{min-height:44px;white-space:nowrap}
+.ad-review-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px;margin-top:14px}
+.ad-review-card{min-width:0;border:1px solid var(--line);border-radius:10px;padding:14px;overflow-wrap:anywhere}
+.ad-review-card.is-selected{border-color:var(--blue);background:var(--blue-soft)}
+.ad-review-card p{font-size:14px;line-height:1.55;margin:6px 0 10px}
+.ad-review-card dl{display:grid;grid-template-columns:1fr auto;gap:5px 10px;margin:8px 0 12px;font-size:15px}
+.ad-review-card dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+.ad-review-section{margin-top:16px;min-width:0}
+.ad-review-section summary{cursor:pointer;font-size:15px;font-weight:700;padding:10px 0}
+.ad-review-form{display:grid;gap:12px;margin-top:10px;max-width:760px}
+.ad-review-form label{display:grid;gap:5px;color:var(--ink);font-size:15px;font-weight:600;min-width:0}
+.ad-review-form input:not([type=checkbox]),.ad-review-form textarea,.ad-review-form select{min-width:0;width:100%;min-height:42px;padding:8px;border:1px solid var(--line);border-radius:7px;font:inherit;background:var(--white);color:var(--ink)}
+.ad-review-form textarea{resize:vertical}
+.ad-review-form .ad-review-check{display:flex;align-items:center;gap:8px}
+.ad-review-form input[type=checkbox]{width:20px;height:20px;flex:none}
+.ad-review-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:10px}
+.ad-review-form fieldset{border:0;margin:0;padding:0;min-width:0}
+.ad-review-form legend{font-size:15px;font-weight:600;margin-bottom:6px}
+.ad-review-form .login-button{justify-self:start}
+@media(max-width:560px){.ad-review-grid,.ad-review-fields{grid-template-columns:1fr}.ad-review-head>.login-button{width:100%}}
 
 /* ---------- 구글 광고 자세히 보기 ---------- */
 .ad-gnow{display:grid;gap:10px;margin:12px 0}.ad-gnow[hidden]{display:none}

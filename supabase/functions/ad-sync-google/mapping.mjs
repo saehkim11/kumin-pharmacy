@@ -5,12 +5,13 @@ export function validRange(from, to) {
 }
 export function makeQuery(from, to) {
   if (!validRange(from, to)) throw new Error('invalid range');
-  return `SELECT customer.currency_code, customer.time_zone, campaign.name, campaign.status, segments.date, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE segments.date BETWEEN '${from}' AND '${to}' ORDER BY segments.date DESC LIMIT 10000`;
+  return `SELECT customer.currency_code, customer.time_zone, campaign.id, campaign.name, campaign.status, segments.date, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE segments.date BETWEEN '${from}' AND '${to}' ORDER BY segments.date DESC LIMIT 10000`;
 }
 export function mapResponse(batches) {
   if (!Array.isArray(batches)) throw new Error('invalid response');
   const source = batches.flatMap((batch) => Array.isArray(batch.results) ? batch.results : []);
-  const rows = source.map((row) => ({ date: row.segments?.date || '', campaign: row.campaign?.name || '', status: row.campaign?.status || '', impressions: Number(row.metrics?.impressions || 0), clicks: Number(row.metrics?.clicks || 0), costMicros: Number(row.metrics?.costMicros || 0), conversions: Number(row.metrics?.conversions || 0) }));
+  const metric = (value) => value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
+  const rows = source.map((row) => ({ date: row.segments?.date || '', campaignId: String(row.campaign?.id || ''), campaign: row.campaign?.name || '', status: row.campaign?.status || '', impressions: metric(row.metrics?.impressions), clicks: metric(row.metrics?.clicks), costMicros: metric(row.metrics?.costMicros), conversions: metric(row.metrics?.conversions) }));
   return { rows, currencyCode: source[0]?.customer?.currencyCode || null, timeZone: source[0]?.customer?.timeZone || null, truncated: rows.length >= 10000 };
 }
 

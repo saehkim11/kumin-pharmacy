@@ -117,6 +117,7 @@
   // ---------- KPI ----------
   // 비교할 수 없으면 아무것도 붙이지 않는다.
   function deltaNode(result) {
+    if (result.state === 'zero') return el('span', 'ad-delta', `전 기간과 차이 ${result.value.toLocaleString('ko-KR')}`);
     if (result.state !== 'ok') return null;
     const pct = result.pct;
     return el('span', `ad-delta ${pct > 0 ? 'is-up' : pct < 0 ? 'is-down' : ''}`, `전 기간 대비 ${pct > 0 ? '▲' : pct < 0 ? '▼' : ''} ${Math.abs(pct * 100).toFixed(1)}%`);
@@ -134,7 +135,7 @@
     const kpi = $('#adKpi');
     if (!ctx.range) { kpi.replaceChildren(el('p', 'msg-warning', '기간을 확인해 주세요.')); return; }
     const cur = Ad.summarize(ctx.cur); const prv = Ad.summarize(ctx.prev);
-    const adCompare = (now, before) => (ctx.comparable ? Ad.compare(now, before) : { state: 'insufficient' });
+    const adCompare = (now, before) => (ctx.comparable ? (before === 0 ? { state: 'zero', value: now } : Ad.compare(now, before)) : { state: 'insufficient' });
     const curDirect = Ad.directMetrics(salesIn(ctx.range), cur.spend);
     const prvDirect = Ad.directMetrics(salesIn(ctx.prevRange), prv.spend);
     const inc = Ad.kpiIncremental(experimentsFor('', state.filters.platform), data().sales, data().ads, getLocalDate());
@@ -144,9 +145,9 @@
       kpiCard('클릭', `${fmtInt(cur.clicks)}회`, cur.clicks ? `한 번에 ${fmtWon(cur.cpc)} · 클릭률 ${fmtPct(cur.ctr)}` : '', deltaNode(adCompare(cur.clicks, prv.clicks)))
     ];
     if (cur.actions) cards.push(kpiCard('문의·전화·길찾기·쿠폰', `${fmtInt(cur.actions)}건`, `문의 ${fmtInt(cur.inquiries)} · 전화 ${fmtInt(cur.calls)} · 길찾기 ${fmtInt(cur.directions)} · 쿠폰 ${fmtInt(cur.coupon_uses)}`, deltaNode(adCompare(cur.actions, prv.actions))));
-    if (curDirect.directCount || curDirect.estimatedCount) cards.push(kpiCard('광고로 온 매출', fmtWon(curDirect.directRevenue), `광고비의 ${fmtRoas(curDirect.roas)}${curDirect.estimatedCount ? ` · 직원 추정 ${fmtWon(curDirect.estimatedRevenue)}(참고)` : ''}`, deltaNode(Ad.compare(curDirect.directRevenue, prvDirect.directRevenue))));
+    if (curDirect.directCount || curDirect.estimatedCount) cards.push(kpiCard('광고로 온 매출', fmtWon(curDirect.directRevenue), `광고비의 ${fmtRoas(curDirect.roas)}${curDirect.estimatedCount ? ` · 직원 추정 ${fmtWon(curDirect.estimatedRevenue)}(참고)` : ''}`, deltaNode(adCompare(curDirect.directRevenue, prvDirect.directRevenue))));
     if (inc.state === 'ok') cards.push(kpiCard('광고로 늘어난 매출(추정)', fmtWon(inc.incremental), `광고비의 ${fmtRoas(inc.roas)} · 지역 실험 ${inc.count}개 기준`, null));
-    kpi.replaceChildren(...cards);
+    kpi.replaceChildren(...cards, ...(!ctx.comparable ? [el('p', 'ad-note ad-kpi-coverage', '같은 마감 시각의 자료를 확인할 수 없어 기간별 증감률은 표시하지 않아요.')] : []));
     kpi.dataset.state = inc.state;
   }
 
@@ -786,6 +787,390 @@
     box.replaceChildren(row('네이버 검색광고', naver), ...(naver.connected || !naver.message ? [] : [el('p', 'msg-hint', naver.message)]), button, result);
   }
 
+  // ---------- 공통 광고 검토 ----------
+  const review = { journal: null, digest: '', dirty: false, busy: false, generation: 0, selected: '', hypothesis: '', experiment: '', replacement: null };
+  const reviewLists = { observations: '근거를 기록했어요.', hypotheses: '가설을 기록했어요.', experiments: '실험을 기록했어요.', decisions: '검토 결과를 기록했어요.' };
+  const reviewMoney = (value, currency) => value == null || !currency ? '미확인' : currency === 'KRW' ? fmtWon(value) : `${value.toLocaleString('ko-KR', { maximumFractionDigits: 2 })} ${currency}`;
+  const reviewCount = (value, unit) => value == null ? '미확인' : `${value.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}${unit}`;
+  const reviewButton = (label, action, className = 'msg-choice') => {
+    const button = el('button', className, label);
+    button.type = 'button';
+    button.addEventListener('click', action);
+    return button;
+  };
+  const reviewMessage = (message) => { $('#adJournalStatus').textContent = message; };
+
+  function reviewExperiments() {
+    const experiments = review.journal?.experiments || [];
+    const replaced = new Set(experiments.map((e) => e.replacesId).filter(Boolean));
+    return experiments.filter((e) => !replaced.has(e.id));
+  }
+
+  function renderReviewNext() {
+    const experiments = reviewExperiments();
+    const upcoming = experiments.map((e) => ({ e, due: Ad.nextJournalReview(e, review.journal.decisions) }))
+      .filter(({ due }) => due).sort((a, b) => a.due.localeCompare(b.due));
+    const next = upcoming[0];
+    const candidate = experiments.find((e) => e.status === 'candidate');
+    const when = next && (next.due < getLocalDate() ? '검토일이 지났어요' : next.due === getLocalDate() ? '오늘 검토' : '다음 검토');
+    $('#adReviewNext').textContent = next ? `${next.due} · ${when} · ${next.e.challenger}` : candidate ? `게재 시작 확인을 기다려요 · ${candidate.challenger}` : '기록 파일을 열거나 광고 실적에서 검토할 근거를 골라 주세요.';
+    $('#adJournalSave').disabled = !review.journal || review.busy;
+    $('#adJournalOpen').disabled = review.busy;
+  }
+
+  function addReviewItem(list, fields) {
+    if (review.busy || currentProfile?.role !== 'admin') return null;
+    const journal = review.journal || Ad.newJournal();
+    if (list === 'observations') {
+      const identity = ({ id, createdAt, ...details }) => JSON.stringify(details);
+      const same = journal.observations.find((item) => identity(item) === JSON.stringify(fields));
+      if (same) { reviewMessage('이미 기록한 근거를 열었어요.'); return same; }
+    }
+    const item = { id: Ad.journalId(), createdAt: new Date().toISOString(), ...fields };
+    const draft = { ...journal, [list]: [...journal[list], item] };
+    try { Ad.validateJournal(draft, { draft: true }); }
+    catch {
+      reviewMessage('날짜와 빠진 칸을 확인해 주세요. 연락처, 이메일, 주소 링크나 로그인 정보는 기록할 수 없어요.');
+      return null;
+    }
+    review.journal = draft;
+    review.dirty = true;
+    $('#adJournalSwitch').hidden = true;
+    review.replacement = null;
+    reviewMessage(`${reviewLists[list]} 보관하려면 기록 파일을 내려받으세요.`);
+    renderReviewNext();
+    return item;
+  }
+
+  function selectReviewEvidence(evidence) {
+    const item = addReviewItem('observations', evidence);
+    if (!item) return;
+    review.selected = item.id; review.hypothesis = ''; review.experiment = '';
+    renderReviewWorkflow(true);
+  }
+
+  function evidenceNumbers(evidence) {
+    const { metrics, currency, source } = evidence;
+    const numbers = el('dl');
+    const items = source.endsWith('_manual') ? [['PC 월 검색량', evidence.pc], ['모바일 월 검색량', evidence.mobile]] : [
+      ['노출', reviewCount(metrics.impressions, '회')], ['클릭', reviewCount(metrics.clicks, '회')],
+      ['클릭률', metrics.clicks == null || !metrics.impressions ? '계산할 수 없음' : fmtPct(metrics.clicks / metrics.impressions)],
+      ['광고비', reviewMoney(metrics.spend, currency)],
+      [source === 'google' ? '계정 전환' : '유효 문의·내원', source === 'google' ? reviewCount(metrics.conversions, '건') : '수집 확인 안 됨']
+    ];
+    for (const [label, value] of items) numbers.append(el('dt', '', label), el('dd', '', value == null ? '미제공' : typeof value === 'number' ? reviewCount(value, '회') : value));
+    return numbers;
+  }
+
+  function reviewReportCard(platform, ctx) {
+    const isGoogle = platform === 'google';
+    const g = state.google;
+    const current = ctx.range && g.key === `${ctx.range.from}:${ctx.range.to}`;
+    const result = current ? g.result : null;
+    const status = isGoogle ? (result?.detail ? 'ready' : result ? 'error' : 'loading') : (state.loadError ? 'error' : state.loaded ? 'ready' : 'loading');
+    const found = window.AdApi.readObservations({ platform, range: ctx.range, rows: ctx.cur, status, detail: result?.detail, fetchedAt: isGoogle && current ? g.fetchedAt : null, today: getLocalDate() });
+    const { evidence } = found;
+    const card = el('article', 'ad-review-card');
+    card.append(el('h4', '', Ad.EVIDENCE_SOURCES[platform]));
+    if (ctx.range) card.append(el('p', 'ad-note', `${ctx.range.from} ~ ${ctx.range.to}${evidence.timeZone ? ` · ${evidence.timeZone}` : ''}`));
+    if (found.state === 'observed') {
+      card.append(evidenceNumbers(evidence));
+      if (evidence.fetchedAt) card.append(el('p', 'ad-note', `마지막 수집 ${new Intl.DateTimeFormat('ko-KR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Seoul' }).format(new Date(evidence.fetchedAt))} (한국 시각)`));
+      if (Object.values(evidence.metrics).some((value) => value !== null)) card.append(reviewButton('이 실적을 근거로 쓰기', () => selectReviewEvidence(evidence)));
+    } else {
+      card.append(el('p', 'ad-note', !ctx.range ? '기간을 확인해 주세요.' : found.state === 'error' ? '실적을 확인하지 못했어요.' : '아직 확인된 실적이 없어요.'));
+    }
+    for (const issue of found.issues) card.append(el('p', 'ad-note', issue));
+    if (isGoogle) {
+      if (ctx.range && state.filters.platform !== 'google' && (!current || result && !result.detail)) {
+        card.append(reviewButton(result ? '구글 실적 다시 불러오기' : '구글 실적 불러오기', () => { if (result) g.key = ''; loadGoogle(ctx.range); }));
+      }
+      card.append(el('p', 'ad-note', '전환 중 ‘길찾기’는 소개 페이지의 지도 보기 클릭이에요. 실제로 연결된 전화와 확인된 내원은 따로 확인해요.'));
+    }
+    return card;
+  }
+
+  function googleReviewCard() {
+    const card = el('article', 'ad-review-card');
+    card.append(el('h4', '', '구글 캠페인 게재 확인'));
+    const detail = state.google.result?.detail;
+    const states = (Array.isArray(detail?.campaignStatus) ? detail.campaignStatus : []).filter((c) => c.status !== 'REMOVED');
+    const settings = { ENABLED: '사용 중', PAUSED: '일시중지' };
+    const serving = { PENDING: '게재 대기', ELIGIBLE: '게재 가능', LEARNING: '학습 중', LIMITED: '일부 제한', NOT_ELIGIBLE: '게재 불가', MISCONFIGURED: '설정 확인 필요', PAUSED: '일시중지', ENDED: '종료' };
+    const labels = { PERFORMANCE_MAX: 'PMax', SEARCH: '표준 검색' };
+    for (const campaign of states) {
+      const budget = reviewMoney(campaign.budgetMicros == null ? null : campaign.budgetMicros / 1000000, detail.currencyCode);
+      card.append(el('p', '', `${labels[campaign.channel] || '캠페인'} · ${campaign.name || '이름 미확인'} · ${settings[campaign.status] || '설정 미확인'} · ${serving[campaign.primaryStatus] || '게재 상태 미확인'} · 일평균 ${budget}`));
+    }
+    if (!states.length) card.append(el('p', 'ad-note', '현재 상태를 확인하지 못했어요.'));
+    card.append(el('p', 'ad-note', 'PMax는 넓은 지역, 표준 검색은 강동구를 대상으로 시작했어요. 두 캠페인의 강동구 실적을 같은 기준으로 확인할 자료가 아직 없어요.'));
+    if (detail) {
+      const terms = el('a', '', '구글 검색어 보고서 보기');
+      terms.href = '#gsec-terms';
+      terms.addEventListener('click', () => { const section = $('#gsec-terms'); if (section) section.open = true; });
+      card.append(terms, el('p', 'ad-note', '검색어 보고서는 검색 반응의 일부예요. 가설에는 실제 검색어 대신 관심 주제를 적어 주세요.'));
+    }
+    return card;
+  }
+
+  function renderReviewEvidence(ctx) {
+    if ($('#adReviewBody').hidden) return;
+    const choice = state.filters.platform;
+    const platforms = choice ? [choice] : ['naver', 'daangn', 'google'];
+    const cards = platforms.map((platform) => reviewReportCard(platform, ctx));
+    if (choice === 'google') cards.push(googleReviewCard());
+    $('#adReviewEvidence').replaceChildren(...cards);
+  }
+
+  function reviewField(name, label, options = {}) {
+    const wrapper = el('label', '', label);
+    const input = el(options.type === 'textarea' ? 'textarea' : options.choices ? 'select' : 'input');
+    if (input.tagName === 'INPUT') input.type = options.type || 'text';
+    if (input.tagName === 'TEXTAREA') input.rows = 2;
+    input.name = name;
+    input.required = options.required !== false;
+    if (options.choices) for (const [value, text] of Object.entries(options.choices)) {
+      const option = el('option', '', text); option.value = value; input.append(option);
+    }
+    if (['text', 'textarea'].includes(options.type || 'text') && !options.choices) input.maxLength = options.maxLength || 320;
+    if (options.value !== undefined) input.value = options.value;
+    if (options.min !== undefined) input.min = options.min;
+    if (options.max !== undefined) input.max = options.max;
+    if (options.type === 'number') input.step = '1';
+    if (options.placeholder) input.placeholder = options.placeholder;
+    wrapper.append(input);
+    return wrapper;
+  }
+
+  function reviewFields(...fields) {
+    const group = el('div', 'ad-review-fields');
+    group.append(...fields);
+    return group;
+  }
+
+  function reviewForm(id, label, fields, submit) {
+    const form = el('form', 'ad-review-form'); form.id = id; form.autocomplete = 'off';
+    const button = el('button', 'login-button', label); button.type = 'submit';
+    form.append(...fields, button);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (review.busy) return;
+      const values = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]));
+      submit(values);
+    });
+    return form;
+  }
+
+  function manualReviewForm() {
+    const details = el('details', 'ad-review-section');
+    const count = (value) => /^<\s*10$/.test(value) ? '< 10' : /^\d+$/.test(value) ? Number(value) : null;
+    details.append(el('summary', '', '공식 도구의 월 검색량 기록'),
+      reviewForm('adReviewManualForm', '검색량을 근거로 쓰기', [
+        reviewFields(reviewField('source', '출처', { choices: { naver_manual: '네이버 키워드 도구', google_manual: '구글 키워드 플래너' } }), reviewField('date', '조회일', { type: 'date', value: getLocalDate(), max: getLocalDate() })),
+        reviewField('conditions', '조회 지역·언어·기간·관심 주제', { maxLength: 160 }),
+        reviewFields(reviewField('pc', 'PC 월 검색량', { required: false, placeholder: '숫자 또는 < 10' }), reviewField('mobile', '모바일 월 검색량', { required: false, placeholder: '숫자 또는 < 10' }))
+      ], (values) => {
+        const pc = count(values.pc); const mobile = count(values.mobile);
+        if ((values.pc && pc === null) || (values.mobile && mobile === null) || (pc === null && mobile === null)) { reviewMessage('검색량은 숫자나 < 10으로 적어 주세요. 받지 못한 값은 비워 두세요.'); return; }
+        selectReviewEvidence({ source: values.source, from: values.date, to: values.date, timeZone: '', fetchedAt: null, coverage: 'manual', currency: '', metrics: { impressions: null, clicks: null, spend: null, conversions: null }, conditions: values.conditions, pc, mobile });
+        details.open = false;
+      }));
+    return details;
+  }
+
+  function reviewExperimentForm(hypothesis, candidate) {
+    const planned = candidate || {};
+    const today = getLocalDate();
+    const start = candidate?.start || today;
+    const confirmed = el('label', 'ad-review-check', '실제로 함께 게재를 시작했어요');
+    const checkbox = el('input'); checkbox.type = 'checkbox'; checkbox.name = 'confirmed';
+    if (candidate) checkbox.required = true;
+    confirmed.prepend(checkbox);
+    const form = reviewForm('adReviewExperimentForm', candidate ? '실제 시작일 기록' : '실험 후보 기록', [
+      reviewField('variable', '바꿔 볼 한 가지', { choices: { title: '제목', region: '지역', placement: '광고가 나가는 곳' }, value: planned.variable }),
+      reviewFields(reviewField('control', '기존 안', { value: planned.control }), reviewField('challenger', '새 안', { value: planned.challenger })),
+      reviewField('fixedSettings', '그대로 둘 설정', { value: planned.fixedSettings, placeholder: '예: 사진, 본문, 지역, 일평균 예산' }),
+      reviewField('metricPlan', '검토할 지표와 판단 기준', { type: 'textarea', value: planned.metricPlan, placeholder: '예: 클릭수 ÷ 노출수, 4%에서 6%로 개선되는지 확인' }),
+      reviewFields(reviewField('budgetCap', '총 광고비 한도 (원)', { type: 'number', min: 0, required: false, value: planned.budgetCap ?? '' }), reviewField('rollback', '문제가 생기면 할 일', { value: planned.rollback })),
+      reviewFields(reviewField('start', '게재 시작일', { type: 'date', value: start }), reviewField('nextReview', '첫 검토일', { type: 'date', value: planned.nextReview || Ad.addDays(start, 14) }), reviewField('hardEnd', '마지막 검토일', { type: 'date', value: planned.hardEnd || Ad.addDays(start, 28) })), confirmed,
+      el('p', 'ad-note', '비무작위 비교로 기록해요. 두 광고의 실제 게재 시작일을 확인한 뒤 검토 일정이 표시돼요.')
+    ], (values) => {
+      if (values.confirmed && values.start > getLocalDate()) { reviewMessage('실제로 시작한 날짜를 오늘 또는 이전으로 골라 주세요.'); return; }
+      const { confirmed: active, budgetCap, ...settings } = values;
+      const item = addReviewItem('experiments', { hypothesisId: hypothesis.id, ...settings, budgetCap: budgetCap ? Number(budgetCap) : null, allocation: 'observational', status: active ? 'observing' : 'candidate', replacesId: candidate?.id || null });
+      if (item) { review.experiment = item.id; renderReviewWorkflow(true); }
+    });
+    form.elements.start.addEventListener('input', () => {
+      const base = form.elements.start.value;
+      if (!base) return;
+      form.elements.nextReview.value = Ad.addDays(base, 14);
+      form.elements.hardEnd.value = Ad.addDays(base, 28);
+    });
+    return form;
+  }
+
+  function reviewDecisionForm(experiment, due) {
+    const final = due === experiment.hardEnd || getLocalDate() >= experiment.hardEnd;
+    const options = final ? { hold: '보류 (미결 종료)', close: '종료', propose: '교체 제안' } : Ad.REVIEW_DECISIONS;
+    return reviewForm('adReviewDecisionForm', '검토 결과 저장', [
+      reviewField('decision', '결정', { choices: options, value: 'hold' }),
+      reviewField('reason', '비교한 수치와 결정 이유', { type: 'textarea', placeholder: '예: A는 50회 중 2번, B는 198회 중 10번 클릭했어요. 노출 차이가 커서 보류해요.' }),
+      reviewField('nextCandidate', '다음에 확인할 후보 (선택)', { required: false }),
+      el('p', 'ad-note', '이 기록은 광고의 상태와 지출에 영향을 주지 않아요.')
+    ], (values) => {
+      if (getLocalDate() < due) { reviewMessage('예정된 검토일에 결과를 기록할 수 있어요.'); return; }
+      const item = addReviewItem('decisions', { ...values, experimentId: experiment.id, reviewedRevision: review.journal.revision, reviewedByRef: 'admin', at: getLocalDate(), scheduledFor: due, before: experiment.control, after: experiment.challenger, rollback: experiment.rollback, nextHypothesisId: null });
+      if (item) renderReviewWorkflow(true);
+    });
+  }
+
+  function renderReviewWorkflow(focus = false) {
+    const box = $('#adReviewWorkflow');
+    const journal = review.journal;
+    const experiments = reviewExperiments();
+    const active = experiments.find((e) => e.id === review.experiment);
+    const hypothesis = journal?.hypotheses.find((h) => h.id === (active?.hypothesisId || review.hypothesis));
+    const observation = journal?.observations.find((o) => o.id === (hypothesis?.observationId || review.selected));
+    const section = el('section', 'ad-review-section');
+    const choices = el('div', 'ad-review-grid');
+    for (const e of experiments) {
+      const due = Ad.nextJournalReview(e, journal.decisions);
+      const card = el('article', `ad-review-card${e === active ? ' is-selected' : ''}`);
+      card.append(el('h4', '', e.challenger), el('p', '', e.status === 'candidate' ? '게재 시작 확인 대기' : due ? `다음 검토 ${due}` : '검토 종료'),
+        reviewButton('이 실험 보기', () => { review.experiment = e.id; renderReviewWorkflow(true); }));
+      choices.append(card);
+    }
+    if (experiments.length) section.append(choices);
+    const available = el('details', 'ad-review-section');
+    available.append(el('summary', '', '기록한 근거와 가설 열기'));
+    const evidenceGrid = el('div', 'ad-review-grid');
+    for (const o of journal?.observations || []) {
+      const card = el('article', 'ad-review-card');
+      card.append(el('h4', '', Ad.EVIDENCE_SOURCES[o.source]), el('p', '', `${o.from} ~ ${o.to}${o.conditions ? ` · ${o.conditions}` : ''}`),
+        reviewButton('이 근거 보기', () => { review.selected = o.id; review.hypothesis = ''; review.experiment = ''; renderReviewWorkflow(true); }));
+      for (const h of journal.hypotheses.filter((h) => h.observationId === o.id)) {
+        card.append(reviewButton(h.question.length > 24 ? `${h.question.slice(0, 24)}…` : h.question, () => { review.selected = o.id; review.hypothesis = h.id; review.experiment = ''; renderReviewWorkflow(true); }));
+      }
+      evidenceGrid.append(card);
+    }
+    if (evidenceGrid.childElementCount) section.append(available);
+    available.append(evidenceGrid);
+    if (!observation) { box.replaceChildren(section); return; }
+    const step = el('article', 'ad-review-card ad-review-section');
+    const head = el('h4', '', '관측'); head.tabIndex = -1;
+    step.append(head, el('p', '', `${Ad.EVIDENCE_SOURCES[observation.source]} · ${observation.from} ~ ${observation.to}${observation.conditions ? ` · ${observation.conditions}` : ''}`), evidenceNumbers(observation));
+    if (!hypothesis) {
+      step.append(el('h4', '', '가설'), reviewForm('adReviewHypothesisForm', '가설 기록', [
+        reviewField('question', '어떤 반응을 예상하나요?', { type: 'textarea' }), reviewField('falsifier', '어떤 결과가 나오면 가설을 다시 볼까요?', { type: 'textarea' })
+      ], (values) => {
+        const h = addReviewItem('hypotheses', { observationId: observation.id, ...values });
+        if (h) { review.hypothesis = h.id; renderReviewWorkflow(true); }
+      }));
+    } else {
+      step.append(el('h4', '', '가설'), el('p', '', hypothesis.question), el('p', 'ad-note', `다시 확인할 조건 · ${hypothesis.falsifier}`), el('h4', '', '실험 후보'));
+      if (!active || active.status === 'candidate') step.append(reviewExperimentForm(hypothesis, active));
+    }
+    if (active?.status === 'observing') {
+      const due = Ad.nextJournalReview(active, journal.decisions);
+      step.append(el('p', '', `기존 안 · ${active.control}`), el('p', '', `새 안 · ${active.challenger}`),
+        el('p', 'ad-note', `검토 기준 · ${active.metricPlan}`), el('p', 'ad-note', `유지할 설정 · ${active.fixedSettings}`),
+        el('p', 'ad-note', `총 광고비 한도 · ${active.budgetCap === null ? '미정' : fmtWon(active.budgetCap)} · 복구 · ${active.rollback}`),
+        el('p', 'ad-note', `시작 ${active.start} · 마지막 검토 ${active.hardEnd} · 비무작위 비교`));
+      step.append(el('h4', '', '검토 결과'));
+      for (const decision of journal.decisions.filter((d) => d.experimentId === active.id)) {
+        step.append(el('p', '', `${decision.at} · ${Ad.REVIEW_DECISIONS[decision.decision]} · ${decision.reason}`));
+        if (decision.nextCandidate) step.append(el('p', 'ad-note', `다음 후보 · ${decision.nextCandidate}`));
+      }
+      if (due) {
+        step.append(el('p', '', `검토 예정일 ${due}`));
+        if (getLocalDate() >= due) step.append(reviewDecisionForm(active, due));
+      }
+    }
+    section.append(step); box.replaceChildren(section);
+    if (focus) (step.querySelector('form input, form textarea, form select') || head).focus();
+  }
+
+  function useReviewFile(journal, digest) {
+    review.journal = journal; review.digest = digest; review.dirty = false; review.replacement = null;
+    review.selected = journal.observations.at(-1)?.id || '';
+    review.hypothesis = journal.hypotheses.at(-1)?.id || '';
+    const experiments = reviewExperiments();
+    const ordered = experiments.map((e) => ({ e, due: Ad.nextJournalReview(e, journal.decisions) })).filter(({ due }) => due).sort((a, b) => a.due.localeCompare(b.due));
+    review.experiment = ordered[0]?.e.id || experiments.at(-1)?.id || '';
+    $('#adJournalSwitch').hidden = true;
+    reviewMessage(`${journal.revision}번째 기록 파일을 열었어요.`);
+    renderReviewWorkflow();
+  }
+
+  async function openReviewFile(file) {
+    if (!file || review.busy || currentProfile?.role !== 'admin') return;
+    const generation = review.generation;
+    review.busy = true; review.replacement = null; $('#adJournalSwitch').hidden = true; renderReviewNext();
+    try {
+      if (file.size > Ad.JOURNAL_MAX_BYTES) throw new Error('파일이 너무 커요.');
+      const journal = Ad.validateJournal(JSON.parse(await file.text()));
+      const digest = await Ad.journalDigest(journal);
+      if (generation !== review.generation) return;
+      const outcome = Ad.importJournal(review.journal, journal, review.digest, digest, review.dirty);
+      if (outcome === 'loaded') { useReviewFile(journal, digest); return; }
+      const messages = { same: '이미 열어 둔 기록 파일이에요.', other: '다른 광고 검토 기록이에요.', conflict: '같은 기록이 파일마다 다르게 적혀 있어요. 현재 기록을 유지했어요.', older: '현재 기록보다 이전 파일이에요. 현재 기록을 유지했어요.', unsaved: '내려받지 않은 변경이 있어요. 먼저 현재 기록을 내려받아 주세요.', branch: '현재 파일에서 바로 이어지는 기록을 확인할 수 없어요. 현재 기록을 유지했어요.' };
+      reviewMessage(outcome === 'other' && review.dirty ? messages.unsaved : messages[outcome]);
+      if (outcome === 'other' && !review.dirty) { review.replacement = { journal, digest }; $('#adJournalSwitch').hidden = false; }
+    } catch { if (generation === review.generation) reviewMessage('기록 파일을 열지 못했어요. 이 화면에서 내려받은 광고 검토 파일인지 확인해 주세요.'); }
+    finally { if (generation === review.generation) { review.busy = false; renderReviewNext(); } }
+  }
+
+  async function downloadReviewFile() {
+    if (!review.journal || review.busy || currentProfile?.role !== 'admin') return;
+    const generation = review.generation;
+    review.busy = true; renderReviewNext();
+    try {
+      const journal = review.dirty ? { ...review.journal, revision: review.journal.revision + 1, parentDigest: review.digest || null } : review.journal;
+      Ad.validateJournal(journal);
+      const blob = new Blob([JSON.stringify(journal, null, 2)], { type: 'application/json' });
+      if (blob.size > Ad.JOURNAL_MAX_BYTES) throw new Error('파일이 너무 커요.');
+      const digest = await Ad.journalDigest(journal);
+      if (generation !== review.generation) return;
+      const url = URL.createObjectURL(blob);
+      const link = el('a'); link.href = url; link.download = `광고-검토_${getLocalDate()}_v${journal.revision}.json`;
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      review.journal = journal; review.digest = digest; review.dirty = false;
+      reviewMessage(`${journal.revision}번째 기록 파일을 내려받았어요.`);
+    } catch { if (generation === review.generation) reviewMessage('파일을 내려받지 못했어요. 현재 화면에 기록이 남아 있어요.'); }
+    finally { if (generation === review.generation) { review.busy = false; renderReviewNext(); } }
+  }
+
+  function initReview() {
+    $('#adReview').hidden = false;
+    const open = $('#adReviewOpen');
+    open.addEventListener('click', () => {
+      const body = $('#adReviewBody'); body.hidden = !body.hidden;
+      open.setAttribute('aria-expanded', String(!body.hidden));
+      open.textContent = body.hidden ? '검토하기' : '검토 접기';
+      if (body.hidden) return;
+      const experiments = reviewExperiments();
+      const next = experiments.map((e) => ({ e, due: Ad.nextJournalReview(e, review.journal.decisions) })).filter(({ due }) => due).sort((a, b) => a.due.localeCompare(b.due))[0];
+      if (!review.experiment && next) { review.experiment = next.e.id; renderReviewWorkflow(); }
+      renderReviewEvidence(buildContext());
+    });
+    const file = $('#adJournalFile');
+    $('#adJournalOpen').addEventListener('click', () => file.click());
+    file.addEventListener('change', () => { const selected = file.files[0]; file.value = ''; openReviewFile(selected); });
+    $('#adJournalSave').addEventListener('click', downloadReviewFile);
+    $('#adJournalSwitch').addEventListener('click', () => { if (review.replacement && !review.dirty) useReviewFile(review.replacement.journal, review.replacement.digest); renderReviewNext(); });
+    $('#adReviewEvidence').after(manualReviewForm());
+    renderReviewNext();
+  }
+
+  function clearReview() {
+    Object.assign(review, { journal: null, digest: '', dirty: false, busy: false, generation: review.generation + 1, selected: '', hypothesis: '', experiment: '', replacement: null });
+    $('#adReview').hidden = true;
+    $('#adReviewBody').hidden = true;
+    $('#adReviewBody').replaceChildren();
+    $('#adReviewNext').textContent = '';
+  }
+
   // ---------- 전체 그리기 ----------
   function buildContext() {
     const f = state.filters;
@@ -794,8 +1179,9 @@
     if (!range) return { range: null };
     const prevRange = Ad.previousRange(range);
     const cur = Ad.filterRows(data().ads, adFilterFor(range));
-    const history = Ad.filterRows(data().ads, { platform: f.platform });
-    return { range, prevRange, cur, prev: Ad.filterRows(data().ads, adFilterFor(prevRange)), comparable: Ad.previousCovered(history, cur, prevRange) };
+    const prev = Ad.filterRows(data().ads, adFilterFor(prevRange));
+    // The stored daily report exposes no provider-confirmed cutoff or completeness.
+    return { range, prevRange, cur, prev, comparable: Ad.compareCutoffs(state.real.reportCoverage?.current, state.real.reportCoverage?.previous) };
   }
 
   // 구글 값은 서버에서만 받아 보며, 연결 전에는 0원이 아닌 미확인으로 표시한다.
@@ -824,25 +1210,30 @@
   async function loadGoogle(range) {
     const g = state.google; const key = `${range.from}:${range.to}`;
     if (g.key === key) return;
-    g.key = key; const request = ++g.request; g.loading = true; g.result = null; renderGoogle();
+    g.key = key; const request = ++g.request; g.loading = true; g.result = null; g.fetchedAt = null;
+    if (state.filters.platform === 'google') renderGoogle();
+    renderReviewEvidence(buildContext());
     let result;
     try { result = await window.AdApi.fetchGoogleDetail({ from: range.from, to: range.to }, invokeFunction); }
     catch { result = { connected: false, detail: null, message: '구글 광고를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.' }; }
     if (request !== g.request) return;
-    g.result = result; g.loading = false;
+    g.result = result; g.loading = false; g.fetchedAt = result.detail ? new Date().toISOString() : null;
     if (state.filters.platform === 'google') renderGoogle();
+    renderReviewEvidence(buildContext());
   }
   function renderAll() {
     if (!$('#adEfficiency')) return;
     const googleSelected = state.filters.platform === 'google';
     $('#adEfficiency').classList.toggle('show-google-only', googleSelected);
     $('#adGoogleDetail').hidden = !googleSelected;
-    if (!googleSelected && state.google.key) { state.google.request += 1; state.google.key = ''; state.google.loading = false; state.google.result = null; }
+    $('#adGoogleBreakdown').hidden = !googleSelected;
     renderMode();
     const ctx = buildContext();
+    renderReviewNext(); renderReviewEvidence(ctx);
     if (googleSelected) {
       if (!ctx.range) { state.google.request += 1; state.google.key = ''; state.google.loading = false; state.google.result = { message: '기간을 확인해 주세요.' }; renderGoogle(); return; }
-      renderGoogle(); loadGoogle(ctx.range); return;
+      if (state.google.key === `${ctx.range.from}:${ctx.range.to}`) renderGoogle();
+      loadGoogle(ctx.range); return;
     }
     renderKpi(ctx); renderAb(); renderNaverDetail(); renderDaangnDetail(); renderTrend(ctx); renderRegionTable(ctx); renderInsights(ctx);
     renderExperiments();
@@ -853,7 +1244,7 @@
     if (state.started || currentProfile?.role !== 'admin' || !$('#adEfficiency')) return;
     state.started = true;
     state.abStart = savedAbStart();
-    renderFilters(); initExperimentForm(); initLogForm();
+    renderFilters(); initExperimentForm(); initLogForm(); initReview();
     // 네이버 연결 확인은 광고 효율 메뉴를 처음 열 때만 한다(다른 화면에서 서버 함수를 부르지 않는다).
     // 두 번째부터는 메뉴를 열 때 자세한 값만 새로 불러온다.
     $('#adNav').addEventListener('click', () => { if (!state.naver.checked) { state.naver.checked = true; renderApiStatus(); } else loadNaverDetail(); });
@@ -872,6 +1263,6 @@
     reload();
   }
 
-  window.AdView = { start };
+  window.AdView = { start, clearReview };
   if (typeof currentProfile !== 'undefined' && currentProfile?.role === 'admin') start();
 })();

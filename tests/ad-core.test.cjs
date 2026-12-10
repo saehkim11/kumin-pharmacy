@@ -522,7 +522,7 @@ check('googleNetworkView·conversion·extra·audience·status·terms', () => {
   const nets = Ad.googleNetworkView({ networks: [{ name: 'MAPS', impressions: 30, clicks: 1 }, { name: 'SEARCH', impressions: 70, clicks: 2 }, { name: 'YOUTUBE', impressions: 0 }] });
   assert.deepEqual(nets.map((n) => [n.name, n.share]), [['구글 검색', 0.7], ['구글 지도', 0.3]]);
   const conv = Ad.googleConversionView({ conversionActions: [{ name: 'Local actions - Directions', status: 'ENABLED' }, { name: '옛 목표', status: 'REMOVED' }], conversionsByAction: [] });
-  assert.deepEqual(conv.items.map((i) => [i.name, i.conversions]), [['길찾기', 0]]); assert.equal(conv.onlyOne, true);
+  assert.deepEqual(conv.items.map((i) => [i.name, i.conversions]), [['구글 자체 경로 요청', null]]); assert.equal(conv.onlyOne, true);
   const extra = Ad.googleExtraView({ extraMetrics: { interactions: 5, phoneCalls: 2 } }, { impressions: 100, clicks: 4, costMicros: 8000000, conversions: 2 });
   assert.deepEqual([extra.interactionRate, extra.cpcMicros, extra.costPerConversionMicros, extra.phoneCalls], [0.05, 2000000, 4000000, 2]);
   const none = Ad.googleExtraView({}, { impressions: 0, clicks: 0, costMicros: 0, conversions: 0 });
@@ -530,16 +530,18 @@ check('googleNetworkView·conversion·extra·audience·status·terms', () => {
   assert.deepEqual(Ad.googleAudienceView({ ageRanges: [{ name: 'AGE_RANGE_25_34', impressions: 0 }] }), { ages: [], genders: [] });
   assert.equal(Ad.googleAudienceView({ genders: [{ name: 'FEMALE', impressions: 8, clicks: 1 }] }).genders[0].name, '여성');
   const st = Ad.googleStatusView({ campaignStatus: [{ name: 'C', status: 'ENABLED', primaryStatus: 'PENDING', bidding: 'MAXIMIZE_CONVERSIONS', budgetMicros: 1000000000, channel: 'PERFORMANCE_MAX' }], assetGroupStatus: [{ adStrength: 'EXCELLENT' }], locationSettings: [{ id: '2410' }], conversionActions: [{ name: '길찾기', status: 'ENABLED' }], searchThemes: ['동물약국', ''] });
-  assert.deepEqual([st.adState.label, st.strength, st.bidding, st.budgetMicros, st.wideArea, st.conversions, st.isAuto, st.themes], ['심사 중', '훌륭함', '전환수 최대화', 1000000000, true, ['길찾기'], true, ['동물약국']]);
+  assert.deepEqual([st.adState.label, st.strength, st.bidding, st.budgetMicros, st.wideArea, st.conversions, st.isAuto, st.themes], ['심사 중', '훌륭함', '전환수 최대화', 1000000000, true, ['길찾기 (소개 페이지 지도 보기 클릭)'], true, ['동물약국']]);
   assert.equal(Ad.googleStatusView(null).adState, null);
   const terms = [{ label: 'a', impressions: 10, clicks: 0 }, { label: 'b', impressions: 5, clicks: 2 }, { label: 'c', impressions: 20, clicks: 1 }];
   assert.deepEqual(Ad.googleTermsView(terms, 'clicks').map((t) => t.label), ['b', 'c', 'a']);
   assert.deepEqual(Ad.googleTermsView(terms, 'impressions').map((t) => t.label), ['c', 'a', 'b']);
   assert.deepEqual(Ad.googleTermsView(terms, 'noclick').map((t) => t.label), ['a']);
 });
-check('googleDetailView: 검색 캠페인 검색어와 자동 최적화 검색어를 합친다', () => {
+check('googleDetailView: 두 검색어 보고서가 겹칠 수 있어 한 곳만 쓴다', () => {
   const v = Ad.googleDetailView({ rows: [], searchTerms: [{ name: '약', impressions: 2, clicks: 1 }], campaignSearchTerms: [{ name: '약', impressions: 3, clicks: 0 }, { name: '강아지', impressions: 1 }] });
-  assert.deepEqual(v.searchTerms.map((t) => [t.label, t.impressions, t.clicks]), [['약', 5, 1], ['강아지', 1, 0]]);
+  assert.deepEqual(v.searchTerms.map((t) => [t.label, t.impressions, t.clicks]), [['약', 2, 1]]);
+  const fallback = Ad.googleDetailView({ rows: [], searchTerms: [], campaignSearchTerms: [{ name: '강아지', impressions: 1 }] });
+  assert.deepEqual(fallback.searchTerms.map((t) => [t.label, t.impressions]), [['강아지', 1]]);
 });
 
 console.log(`ad-core: ${count}개 통과`);

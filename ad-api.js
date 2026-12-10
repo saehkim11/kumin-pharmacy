@@ -104,5 +104,55 @@
     } catch { return { connected: false, detail: null, message: '서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.' }; }
   }
 
-  return { normalizeAdPerformance, toDbRow, checkNaverStatus, fetchNaverAdsPerformance, fetchNaverDetail, fetchDaangnAdsPerformance, fetchGoogleDetail, NOT_CONNECTED };
+  function readObservations({ platform, range, rows = [], status = 'ready', detail, fetchedAt = null, today }) {
+    const evidence = { source: platform, from: range?.from || '', to: range?.to || '', timeZone: '', fetchedAt, coverage: 'unverified', currency: '', metrics: { impressions: null, clicks: null, spend: null, conversions: null }, conditions: '', pc: null, mobile: null };
+    const result = (state, issues = []) => ({ state, issues, evidence });
+    if (!range || status !== 'ready') return result(status === 'error' ? 'error' : 'pending');
+    const known = (v) => (typeof v === 'number' || typeof v === 'string' && /^\d+(?:\.\d+)?$/.test(v)) && Number.isFinite(Number(v)) && Number(v) >= 0;
+    const sum = (items, key, scale = 1) => items.length && items.every((row) => known(row[key])) ? items.reduce((total, row) => total + Number(row[key]), 0) / scale : null;
+    if (platform === 'google') {
+      if (!Array.isArray(detail?.rows) || !detail.rows.length) return result('pending');
+      const source = detail.rows.filter((row) => row.date >= range.from && row.date <= range.to);
+      if (!source.length) return result('pending');
+      evidence.timeZone = detail.timeZone || '';
+      evidence.currency = /^[A-Z]{3}$/.test(detail.currencyCode || '') ? detail.currencyCode : '';
+      evidence.coverage = detail.truncated === true || source.length !== detail.rows.length ? 'partial' : 'reported';
+      // Use only campaign/day rows. Network, location and conversion-detail totals overlap them.
+      const keys = source.map((row) => `${row.date}|${row.campaignId || row.campaign || ''}`);
+      if (source.some((row) => !row.campaignId && !row.campaign) || new Set(keys).size !== keys.length) return result('error', ['캠페인 일별 행을 구분할 수 없어 합계를 보류했어요.']);
+      evidence.metrics = { impressions: sum(source, 'impressions'), clicks: sum(source, 'clicks'), spend: evidence.currency ? sum(source, 'costMicros', 1000000) : null, conversions: sum(source, 'conversions') };
+      return result('observed', evidence.coverage === 'partial' ? ['일부 실적만 받았어요.'] : []);
+    }
+    // Existing detailed reports and hour/keyword totals overlap the saved daily rows.
+    const active = rows.filter((row) => row.platform === platform && row.perf_date >= range.from && row.perf_date <= range.to);
+    if (!active.length) return result('pending');
+    const groups = new Map();
+    for (const row of active) {
+      const key = `${row.perf_date}|${row.campaign_name}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    }
+    const scope = (row) => row.creative_or_keyword ? 'creative' : row.ad_group_name ? 'group' : 'campaign';
+    const chosen = [];
+    let partial = false;
+    for (const group of groups.values()) {
+      const daily = group.filter((row) => !row.time_slot || row.time_slot === 'all');
+      const preferred = ['campaign', 'group', 'creative'].find((level) => daily.some((row) => scope(row) === level));
+      const items = daily.filter((row) => scope(row) === preferred);
+      const sources = new Set(items.map((row) => row.source_type || ''));
+      const regions = new Set(items.map((row) => row.target_region || ''));
+      if (!items.length || sources.size > 1 || (regions.size > 1 && (regions.has('기타') || regions.has('')))) { partial = true; continue; }
+      chosen.push(...items);
+    }
+    if (!chosen.length) return result('pending', ['일별 합계로 묶을 수 있는 자료를 기다리고 있어요.']);
+    const syncTimes = chosen.map((row) => Date.parse(row.synced_at || '')).filter(Number.isFinite);
+    evidence.timeZone = 'Asia/Seoul';
+    evidence.currency = 'KRW';
+    evidence.fetchedAt = syncTimes.length ? new Date(Math.max(...syncTimes)).toISOString() : null;
+    evidence.coverage = partial || range.to >= today ? 'partial' : 'unverified';
+    evidence.metrics = { impressions: sum(chosen, 'impressions'), clicks: sum(chosen, 'clicks'), spend: sum(chosen, 'spend'), conversions: null };
+    return result('observed', [partial ? '겹칠 수 있는 행을 제외한 일부 실적이에요.' : '저장된 행의 합계예요. 전체 기간의 마감 시각은 확인되지 않았어요.']);
+  }
+
+  return { normalizeAdPerformance, toDbRow, checkNaverStatus, fetchNaverAdsPerformance, fetchNaverDetail, fetchDaangnAdsPerformance, fetchGoogleDetail, readObservations, NOT_CONNECTED };
 });

@@ -119,7 +119,7 @@ async function richChecks(page, width) {
   assert.match(await page.locator('#adGoogleBody').innerText(), /1번 조합/);
   assert.match(await page.locator('#adGoogleBody').innerText(), /구글 지도[\s\S]*구글 검색|구글 검색[\s\S]*구글 지도/);
   assert.match(await page.locator('#adGoogleConversions').innerText(), /길찾기/);
-  assert.match(await page.locator('#adGoogleBody').innerText(), /길찾기"만 전환으로 세고/);
+  assert.match(await page.locator('#adGoogleBody').innerText(), /길찾기 \(소개 페이지 지도 보기 클릭\)"만 전환으로 세고/);
   assert.match(await page.locator('#adGoogleExtra').innerText(), /상호작용률[\s\S]*1\.9%|상호작용률/);
   assert.match(await page.locator('#adGoogleBody').innerText(), /1건/);
   assert.equal(await page.locator('#adGoogleBody').getByText('연령', { exact: true }).count(), 0);

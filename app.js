@@ -4051,6 +4051,7 @@ function clearSession() {
 async function signOut() {
   if (accessToken) await fetch(`${config.supabaseUrl}/auth/v1/logout`, { method: 'POST', headers: { apikey: config.supabasePublishableKey, Authorization: `Bearer ${accessToken}` } });
   clearSession();
+  window.AdView?.clearReview();
   window.location.reload();
 }
 

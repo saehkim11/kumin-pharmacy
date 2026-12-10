@@ -119,6 +119,125 @@
     return platforms.length > 0 && platforms.every((platform) => allRows.some((row) => row.platform === platform && row.perf_date <= prevRange.from));
   }
 
+  // A sync timestamp records the download, not when the source stopped counting.
+  function compareCutoffs(current, previous) {
+    if (!current || !previous) return false;
+    const length = (period) => daysBetween(period.from, period.to);
+    return Boolean(current.source && current.source === previous.source && current.scope && current.scope === previous.scope &&
+      current.timeZone && current.timeZone === previous.timeZone && length(current) >= 0 && length(current) === length(previous) &&
+      current.complete === true && previous.complete === true && current.cutoff && current.cutoff === previous.cutoff);
+  }
+
+  const JOURNAL_LISTS = ['observations', 'hypotheses', 'experiments', 'decisions', 'runs'];
+  const REVIEW_DECISIONS = { keep: '유지', extend: '연장', hold: '보류', close: '종료', propose: '교체 제안' };
+  const EVIDENCE_SOURCES = { naver: '네이버 · 저장된 일별 성과', daangn: '당근 · 저장된 일별 성과', google: '구글 · 계정 전체 일별 성과', naver_manual: '네이버 · 공식 키워드 도구', google_manual: '구글 · 공식 키워드 플래너' };
+  const JOURNAL_MAX_BYTES = 512000;
+  const journalId = () => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const newJournal = () => ({ schemaVersion: 1, journalId: journalId(), revision: 0, parentDigest: null, ...Object.fromEntries(JOURNAL_LISTS.map((key) => [key, []])) });
+  const idOk = (value) => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
+  const dateOk = (value) => typeof value === 'string' && isRealDate(value);
+  const stampOk = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) && Number.isFinite(Date.parse(value));
+  const finiteMetric = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
+  const safeNote = (value, max = 320) => typeof value === 'string' && value.length <= max &&
+    !/(?:https?:\/\/|www\.|[\w.%+-]+@[\w.-]+\.[a-z]{2,}|(?:\+?82[ .-]?)?(?:0\d{1,2}|10)[ .-]?\d{3,4}[ .-]?\d{4}(?!\d)|\bBearer\s+\S+|eyJ[A-Za-z0-9_-]{8,}\.|(?:password|api[ _-]?key|access[ _-]?token|secret)\s*[=:])/i.test(value);
+  const textRequired = (value, max) => safeNote(value, max) && Boolean(value.trim());
+  const shape = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+  const choices = (value, values) => values.includes(value);
+  const textOrEmpty = (value) => safeNote(value);
+  function observationOk(o) {
+    const metrics = ['impressions', 'clicks', 'spend', 'conversions'];
+    const count = (value) => value === null || finiteMetric(value) || value === '< 10';
+    return shape(o, ['id', 'createdAt', 'source', 'from', 'to', 'timeZone', 'fetchedAt', 'coverage', 'currency', 'metrics', 'conditions', 'pc', 'mobile']) &&
+      Object.hasOwn(EVIDENCE_SOURCES, o.source) && dateOk(o.from) && dateOk(o.to) && o.from <= o.to &&
+      safeNote(o.timeZone, 40) && (o.fetchedAt === null || stampOk(o.fetchedAt)) &&
+      choices(o.coverage, ['partial', 'unverified', 'reported', 'manual']) &&
+      (o.currency === '' || /^[A-Z]{3}$/.test(o.currency)) && shape(o.metrics, metrics) && metrics.every((key) => o.metrics[key] === null || finiteMetric(o.metrics[key])) &&
+      safeNote(o.conditions, 160) && count(o.pc) && count(o.mobile) &&
+      (o.source.endsWith('_manual') ? o.coverage === 'manual' && textRequired(o.conditions, 160) && (o.pc !== null || o.mobile !== null) && metrics.every((key) => o.metrics[key] === null)
+        : o.pc === null && o.mobile === null && !o.conditions && o.coverage !== 'manual' && metrics.some((key) => o.metrics[key] !== null));
+  }
+
+  function validateJournal(journal, { draft = false } = {}) {
+    const invalid = '기록 파일의 형식이나 내용이 맞지 않아요. 이 화면에서 내려받은 파일을 선택해 주세요.';
+    if (!shape(journal, ['schemaVersion', 'journalId', 'revision', 'parentDigest', ...JOURNAL_LISTS]) || journal.schemaVersion !== 1 || !idOk(journal.journalId) ||
+      !Number.isSafeInteger(journal.revision) || journal.revision < (draft ? 0 : 1) ||
+      (journal.revision <= 1 ? journal.parentDigest !== null : !/^[a-f0-9]{64}$/.test(journal.parentDigest || '')) ||
+      !JOURNAL_LISTS.every((key) => Array.isArray(journal[key]) && journal[key].length <= 500) || journal.runs.length) throw new Error(invalid);
+    const ids = new Set();
+    for (const key of JOURNAL_LISTS) for (const item of journal[key]) {
+      if (!idOk(item?.id) || ids.has(item.id) || !stampOk(item.createdAt)) throw new Error(invalid);
+      ids.add(item.id);
+    }
+    const observations = new Set(journal.observations.map((item) => item.id));
+    const hypotheses = new Set(journal.hypotheses.map((item) => item.id));
+    const experiments = new Map(journal.experiments.map((item) => [item.id, item]));
+    const reviewKeys = new Set();
+    const decisionOk = (d) => {
+      const exp = experiments.get(d.experimentId);
+      if (!shape(d, ['id', 'createdAt', 'experimentId', 'reviewedRevision', 'reviewedByRef', 'at', 'scheduledFor', 'decision', 'reason', 'before', 'after', 'rollback', 'nextHypothesisId', 'nextCandidate']) || !exp ||
+        !Object.hasOwn(REVIEW_DECISIONS, d.decision) || !textRequired(d.reason) || !dateOk(d.at) || !dateOk(d.scheduledFor) || d.at < d.scheduledFor || d.scheduledFor < exp.nextReview || d.scheduledFor > exp.hardEnd ||
+        d.reviewedByRef !== 'admin' || !Number.isInteger(d.reviewedRevision) || d.reviewedRevision < 0 || d.reviewedRevision > journal.revision ||
+        d.before !== exp.control || d.after !== exp.challenger || d.rollback !== exp.rollback || !textOrEmpty(d.nextCandidate) || (d.nextHypothesisId !== null && !hypotheses.has(d.nextHypothesisId))) return false;
+      const key = `${d.experimentId}:${d.scheduledFor}`;
+      if (reviewKeys.has(key)) return false;
+      reviewKeys.add(key);
+      return true;
+    };
+    if (!journal.observations.every(observationOk) ||
+      !journal.hypotheses.every((h) => shape(h, ['id', 'createdAt', 'observationId', 'question', 'falsifier']) && observations.has(h.observationId) && textRequired(h.question) && textRequired(h.falsifier)) ||
+      !journal.experiments.every((e, index) => shape(e, ['id', 'createdAt', 'hypothesisId', 'control', 'challenger', 'variable', 'fixedSettings', 'allocation', 'metricPlan', 'budgetCap', 'start', 'nextReview', 'hardEnd', 'status', 'rollback', 'replacesId']) &&
+        hypotheses.has(e.hypothesisId) && [e.control, e.challenger, e.fixedSettings, e.metricPlan, e.rollback].every((value) => textRequired(value)) && e.control !== e.challenger &&
+        choices(e.variable, ['title', 'region', 'placement']) && e.allocation === 'observational' && (e.budgetCap === null || Number.isSafeInteger(e.budgetCap) && finiteMetric(e.budgetCap)) &&
+        dateOk(e.start) && dateOk(e.nextReview) && dateOk(e.hardEnd) && (e.status === 'candidate' || e.status === 'observing') &&
+        e.nextReview > e.start && e.hardEnd >= e.nextReview && (e.replacesId === null || e.status === 'observing' &&
+          journal.experiments.slice(0, index).some((p) => p.id === e.replacesId && p.hypothesisId === e.hypothesisId && p.status === 'candidate') &&
+          !journal.experiments.slice(0, index).some((p) => p.replacesId === e.replacesId))) || !journal.decisions.every(decisionOk)) throw new Error(invalid);
+    return journal;
+  }
+
+  function canonicalJson(value) {
+    if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+    if (value && typeof value === 'object') return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
+    return JSON.stringify(value);
+  }
+
+  async function journalDigest(value) {
+    const bytes = new TextEncoder().encode(canonicalJson(value));
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function importJournal(current, incoming, baseDigest, incomingDigest, dirty) {
+    validateJournal(incoming);
+    if (!current) return 'loaded';
+    if (current.journalId !== incoming.journalId) return 'other';
+    if (!dirty && incomingDigest === baseDigest) return 'same';
+    const conflict = JOURNAL_LISTS.some((key) => {
+      const entries = new Map(current[key].map((entry) => [entry.id, canonicalJson(entry)]));
+      return incoming[key].some((entry) => entries.has(entry.id) && entries.get(entry.id) !== canonicalJson(entry));
+    });
+    if (conflict) return 'conflict';
+    if (incoming.revision < current.revision) return 'older';
+    if (dirty) return 'unsaved';
+    if (incoming.revision !== current.revision + 1 || incoming.parentDigest !== baseDigest ||
+      JOURNAL_LISTS.some((key) => current[key].some((entry, index) => canonicalJson(entry) !== canonicalJson(incoming[key][index])))) return 'branch';
+    return 'loaded';
+  }
+
+  function nextJournalReview(experiment, decisions) {
+    if (experiment.status === 'candidate') return null;
+    const byDate = new Map(decisions.filter((d) => d.experimentId === experiment.id).map((d) => [d.scheduledFor, d]));
+    let due = experiment.nextReview;
+    while (byDate.has(due)) {
+      const decision = byDate.get(due);
+      if (due === experiment.hardEnd || ['close', 'propose'].includes(decision.decision)) return null;
+      const elapsed = Math.max(daysBetween(experiment.start, due), daysBetween(experiment.start, decision.at));
+      due = [addDays(experiment.start, (Math.floor(elapsed / 14) + 1) * 14), experiment.hardEnd].sort()[0];
+    }
+    return due;
+  }
+
   // 추이 막대그래프: 7일 이하면 하루씩, 그보다 길면 끝 날짜부터 7일씩 묶는다. 왼쪽이 과거.
   function periodBuckets(rows, range) {
     if (!range || range.from > range.to) return [];
@@ -274,7 +393,7 @@
     const group = (source, keyOf, make) => { const map = new Map(); source.forEach((item) => { const k = keyOf(item); map.set(k, add(map.get(k) || blank(make(item)), item)); }); return [...map.values()]; };
     const totals = withRates(rows.reduce((sum, row) => add(sum, row), blank({})));
     const days = group(rows, (r) => r.date, (r) => ({ date: r.date })).filter((d) => d.date).sort((a, b) => (a.date < b.date ? -1 : 1)).map(withRates);
-    const campaigns = group(rows, (r) => r.campaign, (r) => ({ name: r.campaign, status: r.status })).sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks).map(withRates);
+    const campaigns = group(rows, (r) => r.campaignId || r.campaign, (r) => ({ name: r.campaign, status: r.status })).sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks).map(withRates);
     const byHour = new Map(list('hours').map((h) => [Number(h.name), h]).filter(([hour]) => Number.isInteger(hour) && hour >= 0 && hour < 24));
     const hourKeys = [...byHour.keys()];
     const hours = [];
@@ -288,9 +407,9 @@
     const weekdays = weekdaySource.length ? WEEKDAY_ORDER.map((name) => { const found = weekdaySource.find((d) => GOOGLE_WEEKDAYS[d.name] === name); return { name, label: name.slice(0, 1), impressions: num(found?.impressions), clicks: num(found?.clicks), costMicros: num(found?.costMicros) }; }) : [];
     const termSource = (name) => {
       if (name !== 'searchTerms') return list(name);
-      const merged = new Map();
-      [...list('searchTerms'), ...list('campaignSearchTerms')].filter((k) => k.name).forEach((k) => { const m = merged.get(k.name) || { name: k.name, impressions: 0, clicks: 0, costMicros: 0, conversions: 0 }; add(m, k); merged.set(k.name, m); });
-      return [...merged.values()];
+      // The deployed reports do not identify which campaign produced each term.
+      // Select one source because the two reports can include the same traffic.
+      return list('searchTerms').length ? list('searchTerms') : list('campaignSearchTerms');
     };
     const terms = (name) => termSource(name).filter((k) => k.name).map((k) => withRates({ label: k.name, match: GOOGLE_MATCH[k.match] || '', impressions: num(k.impressions), clicks: num(k.clicks), costMicros: num(k.costMicros), conversions: num(k.conversions) })).sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks);
     const peak = hours.reduce((best, item) => (item.impressions > (best?.impressions || 0) ? item : best), null);
@@ -370,21 +489,21 @@
     return (Array.isArray(detail?.topCombinations) ? detail.topCombinations : []).map((g) => ({ group: g.group, combos: g.combos.map((c) => c.map((a) => ({ fieldName: googleFieldName(a.field), text: a.text || '' }))).filter((c) => c.length) })).filter((g) => g.combos.length);
   }
 
-  const GOOGLE_NETWORKS = { SEARCH: '구글 검색', SEARCH_PARTNERS: '검색 제휴 사이트', CONTENT: '디스플레이(웹사이트·앱)', YOUTUBE: '유튜브', YOUTUBE_SEARCH: '유튜브 검색', YOUTUBE_WATCH: '유튜브 영상', MAPS: '구글 지도', GMAIL: '지메일', DISCOVER: '탐색(추천 화면)', MIXED: '여러 곳(검색·지도·유튜브 등)', GOOGLE_TV: '구글 TV' };
+  const GOOGLE_NETWORKS = { SEARCH: '구글 검색', SEARCH_PARTNERS: '검색 제휴 사이트 (SEARCH_PARTNERS)', CONTENT: '디스플레이(웹사이트·앱)', YOUTUBE: '유튜브', YOUTUBE_SEARCH: '유튜브 검색', YOUTUBE_WATCH: '유튜브 영상', MAPS: '구글 지도', GMAIL: '지메일', DISCOVER: '탐색(추천 화면)', MIXED: '구분 안 됨 (MIXED)', GOOGLE_TV: '구글 TV' };
   function googleNetworkView(detail) {
     const list = (Array.isArray(detail?.networks) ? detail.networks : []).filter((n) => n && n.name);
     const total = list.reduce((sum, n) => sum + gnum(n.impressions), 0);
-    return list.map((n) => ({ name: GOOGLE_NETWORKS[n.name] || '기타', impressions: gnum(n.impressions), clicks: gnum(n.clicks), costMicros: gnum(n.costMicros), share: total ? gnum(n.impressions) / total : 0 })).filter((n) => n.impressions || n.clicks).sort((a, b) => b.impressions - a.impressions);
+    return list.map((n) => ({ name: GOOGLE_NETWORKS[n.name] || `구분 안 됨 (${n.name})`, impressions: gnum(n.impressions), clicks: gnum(n.clicks), costMicros: gnum(n.costMicros), share: total ? gnum(n.impressions) / total : 0 })).filter((n) => n.impressions || n.clicks).sort((a, b) => b.impressions - a.impressions);
   }
 
-  const GOOGLE_CONVERSION_NAMES = { 'Local actions - Directions': '길찾기', 'Local actions - Calls': '전화 걸기', 'Local actions - Website visits': '웹사이트 방문', 'Local actions - Menu views': '메뉴 보기', 'Local actions - Other engagements': '기타 행동' };
+  const GOOGLE_CONVERSION_NAMES = { '길찾기': '길찾기 (소개 페이지 지도 보기 클릭)', 'Local actions - Directions': '구글 자체 경로 요청', 'Local actions - Calls': '구글 전화 버튼 클릭', 'Local actions - Website visits': '웹사이트 방문', 'Local actions - Menu views': '메뉴 보기', 'Local actions - Other engagements': '기타 행동' };
   const googleConversionName = (name) => GOOGLE_CONVERSION_NAMES[name] || name;
-  // 전환 종류별 건수. 목표 목록에만 있는 종류도 0건으로 보여 준다.
+  // 전환 종류별 건수. 목표 설정은 실적을 보장하지 않는다.
   function googleConversionView(detail) {
     const actions = (Array.isArray(detail?.conversionActions) ? detail.conversionActions : []).filter((a) => a.status !== 'REMOVED');
     const counts = new Map((Array.isArray(detail?.conversionsByAction) ? detail.conversionsByAction : []).map((c) => [c.name, c]));
     const names = [...new Set([...actions.map((a) => a.name), ...counts.keys()])];
-    const items = names.map((name) => ({ name: googleConversionName(name), conversions: gnum(counts.get(name)?.conversions), all: gnum(counts.get(name)?.allConversions) })).sort((a, b) => b.all - a.all || b.conversions - a.conversions);
+    const items = names.map((name) => ({ name: googleConversionName(name), conversions: counts.get(name)?.conversions ?? null, all: counts.get(name)?.allConversions ?? null })).sort((a, b) => b.all - a.all || b.conversions - a.conversions);
     return { items, onlyOne: items.length <= 1 };
   }
   // 보조 지표. 나눌 수 없으면 null.
@@ -707,7 +826,8 @@
 
   return {
     REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView, googleDetailView, googleRegionView, googleAbView, googleAssetView, googleCombinationView, googleNetworkView, googleConversionView, googleExtraView, googleAudienceView, googleStatusView, googleTermsView, googleRates, googleRegionName, googleFieldName, GOOGLE_AB_TARGET, GOOGLE_TERM_SORTS, GOOGLE_REGION_TILES,
-    platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare,
+    platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare, compareCutoffs,
+    EVIDENCE_SOURCES, REVIEW_DECISIONS, JOURNAL_MAX_BYTES, journalId, newJournal, validateJournal, journalDigest, importJournal, nextJournalReview,
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows
   };
 });
