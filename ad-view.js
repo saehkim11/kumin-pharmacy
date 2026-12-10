@@ -8,7 +8,7 @@
   const state = {
     loaded: false, loading: false, loadError: false,
     real: { ads: [], sales: [], experiments: [], daangn: [], changes: [] },
-    filters: { period: '30d', from: '', to: '', platform: '' },
+    filters: { period: '30d', from: '', to: '', platform: 'naver' },
     regionSort: 'clicks', regionTrend: 'impressions', abStart: '', daangn: { period: '30d', sort: 'impressions', all: false }, naver: { connected: false, period: '7d', loading: false, result: null, request: 0 }, google: { key: '', request: 0, loading: false, result: null }, started: false
   };
   const data = () => state.real;
@@ -94,7 +94,7 @@
   function renderFilters() {
     const f = state.filters;
     makeChips($('#adFilterPeriod'), PERIODS.map(([value, label]) => ({ value, label })), (v) => f.period === v, (v) => { f.period = v; $('#adCustom').hidden = v !== 'custom'; renderAll(); });
-    makeChips($('#adFilterPlatform'), [{ value: '', label: '둘 다' }, { value: 'naver', label: '네이버 검색광고' }, { value: 'daangn', label: '당근' }, { value: 'google', label: '구글' }], (v) => f.platform === v, (v) => { f.platform = v; renderAll(); });
+    makeChips($('#adFilterPlatform'), [{ value: 'naver', label: '네이버 검색광고' }, { value: 'daangn', label: '당근' }, { value: 'google', label: '구글' }], (v) => f.platform === v, (v) => { f.platform = v; renderAll(); });
     $('#adCustom').hidden = f.period !== 'custom';
   }
 

@@ -86,7 +86,7 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
       assert.ok(clicks.every((c) => c === '0'), clicks.join(','));
       await page.click('#adFilterPlatform >> text=네이버');
       assert.ok(!(await page.locator('#adDaangnDetail').isVisible()));
-      await page.click('#adFilterPlatform >> text=둘 다');
+      await page.click('#adFilterPlatform >> text=당근');
     });
 
     await step('필터: 잘못된 기간은 막는다 · 캠페인 표와 직접 입력·CSV 칸은 없다', async () => {
