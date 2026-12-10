@@ -493,7 +493,21 @@
   function googleNetworkView(detail) {
     const list = (Array.isArray(detail?.networks) ? detail.networks : []).filter((n) => n && n.name);
     const total = list.reduce((sum, n) => sum + gnum(n.impressions), 0);
-    return list.map((n) => ({ name: GOOGLE_NETWORKS[n.name] || `구분 안 됨 (${n.name})`, impressions: gnum(n.impressions), clicks: gnum(n.clicks), costMicros: gnum(n.costMicros), share: total ? gnum(n.impressions) / total : 0 })).filter((n) => n.impressions || n.clicks).sort((a, b) => b.impressions - a.impressions);
+    return list.map((n) => ({ key: n.name, name: GOOGLE_NETWORKS[n.name] || `구분 안 됨 (${n.name})`, impressions: gnum(n.impressions), clicks: gnum(n.clicks), costMicros: gnum(n.costMicros), conversions: gnum(n.conversions), share: total ? gnum(n.impressions) / total : 0 })).filter((n) => n.impressions || n.clicks).sort((a, b) => b.impressions - a.impressions);
+  }
+
+  // 곳(유튜브·검색·지도 등)별 클릭과 목표 달성(전화·길찾기). 서버가 곳별 전환 수를 아직 주지 않거나 그 조회가 실패했으면 known=false로 두어 "0건"으로 오해하지 않게 한다.
+  function googleNetworkConversionView(detail) {
+    const nets = (Array.isArray(detail?.networks) ? detail.networks : []).filter((n) => n && n.name && (gnum(n.impressions) || gnum(n.clicks) || gnum(n.conversions)));
+    const failed = Array.isArray(detail?.failed) ? detail.failed : [];
+    const known = nets.length > 0 && nets.some((n) => n.conversions !== undefined) && !failed.includes('networks');
+    const actions = Array.isArray(detail?.networkConversions) && !failed.includes('networkConversions') ? detail.networkConversions : null;
+    const items = nets.map((n) => {
+      const clicks = gnum(n.clicks), costMicros = gnum(n.costMicros), conversions = gnum(n.conversions);
+      const names = (actions || []).filter((a) => a.network === n.name && gnum(a.conversions) > 0).map((a) => ({ name: shortName(googleConversionName(a.name)), conversions: gnum(a.conversions) })).sort((a, b) => b.conversions - a.conversions);
+      return { key: n.name, name: GOOGLE_NETWORKS[n.name] || `구분 안 됨 (${n.name})`, short: GOOGLE_NET_SHORT[n.name] || '구분 안 된 곳', clicks, costMicros, conversions, rate: ratio(conversions, clicks), perConvMicros: conversions > 0 ? costMicros / conversions : null, actions: names };
+    }).sort((a, b) => b.clicks - a.clicks || b.conversions - a.conversions);
+    return { known, items, totalConversions: items.reduce((s, i) => s + i.conversions, 0), totalClicks: items.reduce((s, i) => s + i.clicks, 0) };
   }
 
   const GOOGLE_CONVERSION_NAMES = { '길찾기': '길찾기 (소개 페이지 지도 보기 클릭)', 'Local actions - Directions': '구글 자체 경로 요청', 'Local actions - Calls': '구글 전화 버튼 클릭', 'Local actions - Website visits': '웹사이트 방문', 'Local actions - Menu views': '메뉴 보기', 'Local actions - Other engagements': '기타 행동' };
@@ -661,6 +675,18 @@
         searchy ? '검색·지도는 필요해서 찾는 분이 많은 곳이에요. 이 흐름이 이어지는지 지켜보세요.' : "검색·지도가 아닌 곳의 클릭은 무심코 누른 것일 수 있어요. '목표 달성과 비용'에서 행동으로 이어졌는지 비교해 보세요.");
     }
 
+    // 2-1. 목표 달성(전화·길찾기)이 어느 곳에서 났나 — 곳별 전환 수를 서버가 준 경우에만
+    const nc = googleNetworkConversionView(detail);
+    if (nc.known && nc.totalConversions > 0) {
+      const hits = nc.items.filter((i) => i.conversions > 0).sort((a, b) => b.conversions - a.conversions);
+      const lead = hits[0];
+      const actionText = (i) => (i.actions.length ? `(${i.actions.map((a) => `${a.name} ${googleConvText(a.conversions)}건`).join(', ')})` : '');
+      const title = hits.length === 1 ? `목표 달성 ${googleConvText(nc.totalConversions)}건은 모두 ${lead.short}에서 나왔어요.` : `목표 달성은 ${hits.slice(0, 3).map((i) => `${i.short} ${googleConvText(i.conversions)}건`).join(', ')}이에요.`;
+      const evidence = `${lead.short} 클릭 ${int(lead.clicks)}회 중 ${googleConvText(lead.conversions)}건${actionText(lead)}, 클릭 대비 ${(lead.rate * 100).toFixed(1)}%, 한 건당 광고비 ${money(lead.perConvMicros)}.`;
+      const few = nc.totalConversions < GOOGLE_LOW_CONVERSIONS;
+      add('netconv', 'info', 7.5, title, evidence, few ? '건수가 적어요. 곳마다 몇 건씩 더 쌓이면 어디에 광고비를 쓸지 판단할 수 있어요.' : '전환이 많이 난 곳에 광고가 계속 나가는지 지켜보세요.');
+    }
+
     // 3. 캠페인 상태·예산
     const camps = googleCampaignView(detail).campaigns;
     const idle = camps.filter((c) => !c.started);
@@ -734,6 +760,11 @@
     let where = empty;
     if (netClicks) { const top = [...nets].sort((a, b) => gnum(b.clicks) - gnum(a.clicks))[0]; where = `클릭 ${netClicks.toLocaleString('ko-KR')}회 중 ${pctText(gnum(top.clicks) / netClicks)}가 ${GOOGLE_NET_SHORT[top.name] || '구분 안 된 곳'}에서 나왔어요.`; }
     else if (view.summary) where = view.summary;
+    const ncSum = googleNetworkConversionView(detail);
+    if (ncSum.known && netClicks && ncSum.totalConversions > 0) {
+      const hits = ncSum.items.filter((i) => i.conversions > 0).sort((a, b) => b.conversions - a.conversions);
+      where += hits.length === 1 ? ` 목표 달성 ${googleConvText(ncSum.totalConversions)}건은 모두 ${hits[0].short}에서 나왔어요.` : ` 목표 달성은 ${hits.slice(0, 2).map((i) => `${i.short} ${googleConvText(i.conversions)}건`).join(', ')}이에요.`;
+    }
     const hit = view.searchTerms.filter((k) => k.clicks > 0).length;
     let words = empty;
     if (view.searchTerms.length) words = `검색어 ${view.searchTerms.length.toLocaleString('ko-KR')}개 중 클릭이 난 말은 ${hit.toLocaleString('ko-KR')}개예요.`;
@@ -1018,7 +1049,7 @@
   }
 
   return {
-    REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView, googleDetailView, googleRegionView, googleAbView, googleAssetView, googleCombinationView, googleNetworkView, googleConversionView, googleExtraView, googleAudienceView, googleStatusView, googleCampaignView, googleAssetCompareView, googleInsights, googleSectionSummaries, GOOGLE_LOW_CLICKS, GOOGLE_LOW_CONVERSIONS, googleTermsView, googleRates, googleRegionName, googleFieldName, GOOGLE_AB_TARGET, GOOGLE_TERM_SORTS, GOOGLE_REGION_TILES,
+    REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView, googleDetailView, googleRegionView, googleAbView, googleAssetView, googleCombinationView, googleNetworkView, googleConversionView, googleExtraView, googleAudienceView, googleStatusView, googleCampaignView, googleAssetCompareView, googleNetworkConversionView, googleInsights, googleSectionSummaries, GOOGLE_LOW_CLICKS, GOOGLE_LOW_CONVERSIONS, googleTermsView, googleRates, googleRegionName, googleFieldName, GOOGLE_AB_TARGET, GOOGLE_TERM_SORTS, GOOGLE_REGION_TILES,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare, compareCutoffs,
     EVIDENCE_SOURCES, REVIEW_DECISIONS, JOURNAL_MAX_BYTES, journalId, newJournal, validateJournal, journalDigest, importJournal, nextJournalReview,
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows

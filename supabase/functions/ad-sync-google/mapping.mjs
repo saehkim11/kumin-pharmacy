@@ -64,14 +64,15 @@ export function mapAccount(batches) {
 
 // ---------- 자세히 보기용 추가 조회(모두 읽기 전용) ----------
 // 날짜가 필요한 조회는 기간 검사를 거친 날짜만 넣고, 나머지는 설정·상태를 읽는 조회다. 하나가 실패해도 나머지는 화면에 보인다.
-export const EXTRA_KINDS = ['regions', 'campaignSearchTerms', 'networks', 'assetGroups', 'assets', 'assetTexts', 'assetPolicy', 'topCombinations', 'assetLookup', 'campaignStatus', 'assetGroupStatus', 'locationSettings', 'searchThemes', 'conversionActions', 'conversionsByAction', 'extraMetrics', 'ageRanges', 'genders'];
+export const EXTRA_KINDS = ['regions', 'campaignSearchTerms', 'networks', 'networkConversions', 'assetGroups', 'assets', 'assetTexts', 'assetPolicy', 'topCombinations', 'assetLookup', 'campaignStatus', 'assetGroupStatus', 'locationSettings', 'searchThemes', 'conversionActions', 'conversionsByAction', 'extraMetrics', 'ageRanges', 'genders'];
 export function makeExtraQueries(from, to) {
   if (!validRange(from, to)) throw new Error('invalid range');
   const when = `segments.date BETWEEN '${from}' AND '${to}'`;
   return {
     regions: `SELECT campaign_criterion.criterion_id, campaign_criterion.location.geo_target_constant, ${METRICS} FROM location_view WHERE ${when}`,
     campaignSearchTerms: `SELECT campaign_search_term_view.search_term, ${METRICS} FROM campaign_search_term_view WHERE ${when}`,
-    networks: `SELECT segments.ad_network_type, metrics.impressions, metrics.clicks, metrics.cost_micros FROM campaign WHERE ${when}`,
+    networks: `SELECT segments.ad_network_type, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE ${when}`,
+    networkConversions: `SELECT segments.ad_network_type, segments.conversion_action_name, metrics.conversions, metrics.all_conversions FROM campaign WHERE ${when}`,
     assetGroups: `SELECT asset_group.id, asset_group.name, asset_group.ad_strength, ${METRICS} FROM asset_group WHERE ${when}`,
     assets: `SELECT asset_group.name, asset_group_asset.field_type, asset_group_asset.status, asset.text_asset.text, metrics.impressions, metrics.clicks, metrics.cost_micros FROM asset_group_asset WHERE ${when}`,
     assetTexts: 'SELECT asset_group.name, asset_group_asset.field_type, asset_group_asset.status, asset.text_asset.text FROM asset_group_asset',
@@ -113,7 +114,9 @@ export function mapExtra(kind, batches) {
   switch (kind) {
     case 'regions': return groupSum(rows, (r) => idOf(r.campaignCriterion?.location?.geoTargetConstant), (r) => ({ id: idOf(r.campaignCriterion?.location?.geoTargetConstant) }));
     case 'campaignSearchTerms': return groupSum(rows, (r) => r.campaignSearchTermView?.searchTerm, (r) => ({ name: r.campaignSearchTermView?.searchTerm })).sort(byViews).slice(0, 100);
-    case 'networks': return groupSum(rows, (r) => r.segments?.adNetworkType, (r) => ({ name: r.segments?.adNetworkType }), ['impressions', 'clicks', 'costMicros']);
+    case 'networks': return groupSum(rows, (r) => r.segments?.adNetworkType, (r) => ({ name: r.segments?.adNetworkType }), ['impressions', 'clicks', 'costMicros', 'conversions']);
+    // 광고가 나간 곳 × 전환 종류(전화·길찾기). 0건인 줄은 뺀다.
+    case 'networkConversions': return groupSum(rows, (r) => (r.segments?.adNetworkType && r.segments?.conversionActionName ? `${r.segments.adNetworkType}\u0000${r.segments.conversionActionName}` : ''), (r) => ({ network: r.segments?.adNetworkType, name: r.segments?.conversionActionName }), ['conversions', 'allConversions']).filter((x) => x.conversions || x.allConversions);
     case 'assetGroups': return groupSum(rows, (r) => r.assetGroup?.id || r.assetGroup?.name, (r) => ({ id: String(r.assetGroup?.id || ''), name: r.assetGroup?.name || '', adStrength: r.assetGroup?.adStrength || '' }));
     case 'assets': return groupSum(rows, (r) => `${r.assetGroup?.name}\u0000${r.assetGroupAsset?.fieldType}\u0000${r.asset?.textAsset?.text || ''}\u0000${r.assetGroupAsset?.status}`, (r) => ({ group: r.assetGroup?.name || '', field: r.assetGroupAsset?.fieldType || '', status: r.assetGroupAsset?.status || '', text: text(r.asset?.textAsset?.text) }), ['impressions', 'clicks', 'costMicros']).sort(byViews).slice(0, 200);
     case 'assetTexts': return rows.map((r) => ({ group: r.assetGroup?.name || '', field: r.assetGroupAsset?.fieldType || '', status: r.assetGroupAsset?.status || '', text: text(r.asset?.textAsset?.text) })).filter((r) => r.field).slice(0, 300);

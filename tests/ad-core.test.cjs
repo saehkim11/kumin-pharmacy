@@ -669,4 +669,42 @@ check('googleSectionSummaries: 묶음마다 한 줄 요약, 값이 없으면 기
   assert.equal(e.where, '아직 기록이 없어요.'); assert.equal(e.conversion, '아직 기록이 없어요.');
 });
 
+check('googleNetworkConversionView: 곳별 전환 수와 종류, 서버가 안 준 경우는 known=false', () => {
+  const nets = [{ name: 'YOUTUBE', ...gm(1336, 54, 5376000000, 2) }, { name: 'SEARCH', ...gm(40, 1, 63000000, 0) }, { name: 'MAPS', ...gm(64, 1, 52000000, 0) }];
+  const v = Ad.googleNetworkConversionView({ networks: nets, networkConversions: [{ network: 'YOUTUBE', name: '길찾기', conversions: 2, allConversions: 2 }] });
+  assert.equal(v.known, true);
+  assert.deepEqual(v.items.map((i) => [i.key, i.clicks, i.conversions]), [['YOUTUBE', 54, 2], ['SEARCH', 1, 0], ['MAPS', 1, 0]]);
+  const yt = v.items[0];
+  assert.equal(yt.rate, 2 / 54);
+  assert.equal(yt.perConvMicros, 5376000000 / 2);
+  assert.deepEqual(yt.actions, [{ name: '길찾기', conversions: 2 }]);
+  assert.deepEqual([v.totalConversions, v.totalClicks], [2, 56]);
+  // 전환 수 칸이 없는 옛 서버 응답이면 0건으로 오해하지 않는다
+  assert.equal(Ad.googleNetworkConversionView({ networks: [{ name: 'YOUTUBE', impressions: 10, clicks: 3 }] }).known, false);
+  assert.equal(Ad.googleNetworkConversionView({ networks: nets, failed: ['networks'] }).known, false);
+  assert.equal(Ad.googleNetworkConversionView({}).known, false);
+  // 곳별 전환 종류 조회만 실패하면 종류 없이 건수만 보인다
+  assert.deepEqual(Ad.googleNetworkConversionView({ networks: nets, networkConversions: [], failed: ['networkConversions'] }).items[0].actions, []);
+});
+check('googleInsights: 목표 달성이 나온 곳 — 전부 한 곳이면 그렇게 말하고, 건수가 적으면 우연 경고, 전환 정보가 없으면 만들지 않는다', () => {
+  const nets = (yt, se) => [{ name: 'YOUTUBE', ...gm(700, 110, 400000000, yt) }, { name: 'SEARCH', ...gm(400, 50, 0, se) }];
+  const one = Ad.googleInsights(gBase({ networks: nets(2, 0), networkConversions: [{ network: 'YOUTUBE', name: '길찾기', conversions: 2, allConversions: 2 }] })).items.find((i) => i.id === 'netconv');
+  assert.match(one.title, /목표 달성 \d+건은 모두 유튜브에서 나왔어요/);
+  assert.match(one.evidence, /유튜브 클릭 110회 중 2건\(길찾기 2건\), 클릭 대비 1.8%/);
+  assert.match(one.action, /건수가 적어요/); assert.equal(one.tone, 'info');
+  const two = Ad.googleInsights(gBase({ networks: nets(6, 3) })).items.find((i) => i.id === 'netconv');
+  assert.match(two.title, /유튜브 6건, 구글 검색 3건/); assert.match(two.action, /계속 나가는지/);
+  assert.equal(ids(Ad.googleInsights(gBase({ networks: nets(0, 0) }))).includes('netconv'), false);
+  assert.equal(ids(Ad.googleInsights(gBase({ networks: [{ name: 'YOUTUBE', impressions: 700, clicks: 110, costMicros: 1 }] }))).includes('netconv'), false);
+  // 최대 5개 제한과 중요도 순서(목표 달성 → 나온 곳 → 클릭 출처)
+  const order = ids(Ad.googleInsights(gBase({ networks: nets(2, 0) })));
+  assert.ok(order.indexOf('conversion') < order.indexOf('netconv') || !order.includes('conversion'));
+  if (order.includes('network')) assert.ok(order.indexOf('netconv') < order.indexOf('network'));
+});
+check('googleSectionSummaries: 클릭 출처 줄에 목표 달성이 난 곳이 붙는다', () => {
+  const s = Ad.googleSectionSummaries(gBase({ networks: [{ name: 'YOUTUBE', ...gm(700, 110, 0, 2) }, { name: 'SEARCH', ...gm(400, 50, 0, 0) }] }));
+  assert.match(s.where, /69%가 유튜브에서 나왔어요\. 목표 달성 \d+건은 모두 유튜브에서 나왔어요\./);
+  assert.doesNotMatch(Ad.googleSectionSummaries(gBase({ networks: [{ name: 'YOUTUBE', ...gm(700, 110, 0, 0) }] })).where, /목표 달성/);
+});
+
 console.log(`ad-core: ${count}개 통과`);

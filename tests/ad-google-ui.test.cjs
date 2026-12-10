@@ -232,6 +232,21 @@ async function richChecks(page, width) {
   assert.doesNotMatch(assetText, /이미지·영상|가로 이미지/);
   await noOverflow(page, width, '문구 표');
   await shot(page, width, 'google-assets', '#adGoogleAssets');
+  // 곳별 클릭과 목표 달성: 유튜브에서 길찾기 2건, 검색·지도는 0건
+  await loadRich(page, richDetail({ networks: [{ name: 'YOUTUBE', ...m(1336, 54, 5376000000, 2) }, { name: 'SEARCH', ...m(40, 1, 63000000, 0) }, { name: 'MAPS', ...m(64, 1, 52000000, 0) }], networkConversions: [{ network: 'YOUTUBE', name: '길찾기', conversions: 2, allConversions: 2 }] }));
+  assert.match(await page.locator('#adGoogleInsights').innerText(), /목표 달성 \d+건은 모두 유튜브에서 나왔어요/);
+  await openGroups(page);
+  const netText = await page.locator('#adGoogleNetworkConversions').innerText();
+  assert.match(netText, /유튜브[\s\S]*클릭 54회[\s\S]*목표 달성 2건 \(길찾기 2건\)[\s\S]*클릭 대비 3\.7%/);
+  assert.match(netText, /구글 검색[\s\S]*목표 달성 0건/);
+  assert.equal(await page.locator('#adGoogleNetworkConversions li').count(), 3);
+  assert.match(await page.locator('#gsec-net').innerText(), /"목표 달성"은 전화·길찾기 같은 행동이에요/);
+  await noOverflow(page, width, '곳별 목표 달성');
+  await shot(page, width, 'google-net-conv', '#gsec-net');
+  // 서버가 곳별 전환 수를 주지 않는 옛 응답이면 목록을 만들지 않는다(0건으로 오해하지 않게)
+  await loadRich(page, richDetail({ networks: [{ name: 'YOUTUBE', impressions: 100, clicks: 10, costMicros: 1000000 }] }));
+  await openGroups(page);
+  assert.equal(await page.locator('#adGoogleNetworkConversions').count(), 0);
   // 캠페인이 두 개(자동 최적화 + 새로 켠 검색, 아직 노출 없음): 상태 줄과 나란히 보기에 둘 다 보인다
   const twoCampaigns = [{ name: 'Campaign #1', status: 'ENABLED', primaryStatus: 'LEARNING', bidding: 'MAXIMIZE_CONVERSIONS', budgetMicros: 1000000000, channel: 'PERFORMANCE_MAX' }, { name: '구민동물병원 | 강동구 검색 테스트', status: 'ENABLED', primaryStatus: 'PENDING', bidding: 'MAXIMIZE_CONVERSIONS', budgetMicros: 1000000000, channel: 'SEARCH' }];
   await loadRich(page, richDetail({ campaignStatus: twoCampaigns }));

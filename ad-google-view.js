@@ -289,7 +289,22 @@
 
     // ---------- 4. 보이는 곳 ----------
     const nets = Ad.googleNetworkView(detail);
-    groups.where.push(section('gsec-net', '광고가 나간 곳', '구글 검색, 지도, 유튜브 등 어디에서 광고가 보였는지 비중이에요.', nets.length ? [shareStats('노출 비중', nets)] : [note('이 기간에 광고가 나간 곳 기록이 아직 없어요.', 'ad-gempty')]));
+    const netChildren = nets.length ? [shareStats('노출 비중', nets)] : [note('이 기간에 광고가 나간 곳 기록이 아직 없어요.', 'ad-gempty')];
+    const netConv = Ad.googleNetworkConversionView(detail);
+    if (nets.length && netConv.known) {
+      netChildren.push(subTitle('곳별 클릭과 목표 달성'), note('"목표 달성"은 전화·길찾기 같은 행동이에요. 어느 곳의 클릭이 행동으로 이어졌는지 보세요.', 'ad-gsmall'));
+      const netList = el('ul', 'ad-gasset-list'); netList.id = 'adGoogleNetworkConversions';
+      netConv.items.forEach((n) => {
+        const item = el('li', 'ad-gasset-item');
+        const acts = n.actions.length ? ` (${n.actions.map((a) => `${a.name} ${conv(a.conversions)}건`).join(', ')})` : '';
+        item.append(el('p', 'ad-gasset-text', n.name), el('p', 'ad-gasset-nums', `클릭 ${fmtInt(n.clicks)}회 · 광고비 ${micros(n.costMicros)}${n.conversions > 0 ? ` · 목표 달성 ${conv(n.conversions)}건${acts}` : ''}`));
+        if (n.conversions > 0) item.append(el('p', 'ad-gasset-nums', `클릭 대비 ${pct(n.rate)} · 한 건당 광고비 ${micros(n.perConvMicros)}`));
+        else if (n.clicks > 0) item.append(el('span', 'ad-gasset-verdict', '목표 달성 0건'));
+        netList.append(item);
+      });
+      netChildren.push(netList);
+    }
+    groups.where.push(section('gsec-net', '광고가 나간 곳', '구글 검색, 지도, 유튜브 등 어디에서 광고가 보였는지 비중이에요.', netChildren));
 
     // ---------- 5. 기기·시간대·요일 ----------
     const timeChildren = [];
