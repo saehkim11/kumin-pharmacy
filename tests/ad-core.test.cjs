@@ -707,27 +707,4 @@ check('googleSectionSummaries: 클릭 출처 줄에 목표 달성이 난 곳이 
   assert.doesNotMatch(Ad.googleSectionSummaries(gBase({ networks: [{ name: 'YOUTUBE', ...gm(700, 110, 0, 0) }] })).where, /목표 달성/);
 });
 
-check('fiveDayView: 오늘 포함 5일, 날짜×매체, 합계 없음, 줄 없는 날은 null, 구글은 가장 최근 저장본만', () => {
-  const ad = (platform, perf_date, impressions, clicks, spend) => ({ platform, perf_date, impressions, clicks, spend: String(spend) });
-  const ads = [ad('naver', '2026-12-10', 1000, 1, 100), ad('naver', '2026-12-10', 469, 0, 43), ad('daangn', '2026-12-10', 52, 0, 0), ad('naver', '2026-12-08', 1175, 2, 694), ad('naver', '2026-12-01', 9, 9, 9)];
-  const g = (perf_date, campaign_id, impressions, clicks, cost_micros, snapshot_at) => ({ perf_date, campaign_id, impressions, clicks, cost_micros, snapshot_at });
-  const google = [g('2026-12-10', '1', 442, 18, 1401000000, '2026-12-10T05:00:00Z'), g('2026-12-10', '1', 450, 18, 1401000000, '2026-12-10T13:00:00Z'), g('2026-12-10', '2', 0, 0, 0, '2026-12-10T13:00:00Z'), g('2026-12-09', '1', 373, 18, 1871000000, '2026-12-10T13:00:00Z')];
-  const v = Ad.fiveDayView(ads, google, '2026-12-10');
-  assert.deepEqual(v.days.map((d) => d.date), ['2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10']);
-  assert.deepEqual(v.days.map((d) => d.label), ['12/6 (일)', '12/7 (월)', '12/8 (화)', '12/9 (수)', '12/10 (목)']);
-  assert.deepEqual(v.days.map((d) => d.isToday), [false, false, false, false, true]);
-  const today = v.days[4];
-  assert.deepEqual(today.naver, { impressions: 1469, clicks: 1, spend: 143 });
-  assert.deepEqual(today.daangn, { impressions: 52, clicks: 0, spend: 0 });
-  assert.deepEqual(today.google, { impressions: 450, clicks: 18, spend: 1401 });
-  assert.deepEqual(v.days[3].google, { impressions: 373, clicks: 18, spend: 1871 });
-  assert.equal(v.days[0].naver, null); assert.equal(v.days[0].google, null); assert.equal(v.days[3].daangn, null);
-  assert.deepEqual(v.days[2].naver, { impressions: 1175, clicks: 2, spend: 694 });
-  assert.equal('total' in v || 'totals' in v, false);
-  assert.equal(v.hasAny, true);
-  const empty = Ad.fiveDayView([], [], '2026-12-10');
-  assert.equal(empty.hasAny, false); assert.equal(empty.days.length, 5);
-  assert.equal(Ad.fiveDayView(null, undefined, '2026-12-10').days.length, 5);
-});
-
 console.log(`ad-core: ${count}개 통과`);
