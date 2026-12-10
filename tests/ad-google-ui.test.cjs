@@ -150,6 +150,20 @@ async function richChecks(page, width) {
   await loadRich(page, { rows: [], accountName: '구민동물병원' });
   assert.equal(await page.locator('#adGoogleMap').count(), 0);
   await noOverflow(page, width, '거의 빈 값');
+  // 문구 표: 종류별로 나뉘고, 합계를 넘는 클릭에 대한 안내와 평균 대비 평가가 보인다
+  const tx = (field, text) => ({ group: '봄 소재', field, text, status: 'ENABLED' });
+  const st = (field, text, impressions, clicks) => ({ group: '봄 소재', field, text, status: 'ENABLED', ...m(impressions, clicks) });
+  await loadRich(page, richDetail({ assetTexts: [tx('HEADLINE', '굽은다리역 동물병원'), tx('HEADLINE', '구민동물병원'), tx('HEADLINE', '새 제목'), tx('BUSINESS_NAME', '구민동물병원'), tx('MARKETING_IMAGE', '')], assets: [st('HEADLINE', '굽은다리역 동물병원', 244, 14), st('HEADLINE', '구민동물병원', 100, 2), st('HEADLINE', '새 제목', 10, 0), st('BUSINESS_NAME', '구민동물병원', 313, 18), st('MARKETING_IMAGE', '', 50, 4)] }));
+  const assetText = await page.locator('#adGoogleAssets').innerText();
+  assert.match(assetText, /문구별 클릭을 모두 더하면 전체 클릭\(\d+회\)보다 커지는 게 정상/);
+  assert.match(assetText, /제목 · 평균 클릭률/);
+  assert.match(assetText, /굽은다리역 동물병원[\s\S]*평균보다 높아요/);
+  assert.match(assetText, /구민동물병원[\s\S]*평균보다 낮아요/);
+  assert.match(assetText, /새 제목[\s\S]*노출이 적어 아직 몰라요/);
+  assert.match(assetText, /업체 이름[\s\S]*항상 함께 나가는 값이라 비교하지 않아요/);
+  assert.doesNotMatch(assetText, /이미지·영상|가로 이미지/);
+  await noOverflow(page, width, '문구 표');
+  await shot(page, width, 'google-assets', '#adGoogleAssets');
   // 캠페인이 두 개(자동 최적화 + 새로 켠 검색, 아직 노출 없음): 상태 줄과 나란히 보기에 둘 다 보인다
   const twoCampaigns = [{ name: 'Campaign #1', status: 'ENABLED', primaryStatus: 'LEARNING', bidding: 'MAXIMIZE_CONVERSIONS', budgetMicros: 1000000000, channel: 'PERFORMANCE_MAX' }, { name: '구민동물병원 | 강동구 검색 테스트', status: 'ENABLED', primaryStatus: 'PENDING', bidding: 'MAXIMIZE_CONVERSIONS', budgetMicros: 1000000000, channel: 'SEARCH' }];
   await loadRich(page, richDetail({ campaignStatus: twoCampaigns }));

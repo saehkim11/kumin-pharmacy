@@ -568,6 +568,26 @@
       themes: (Array.isArray(detail?.searchThemes) ? detail.searchThemes : []).filter((t) => typeof t === 'string' && t)
     };
   }
+  // 문구 비교: 같은 종류(제목은 제목끼리)만 묶는다. 구글은 한 광고에 제목·설명·업체 이름을 함께 보여 주어 문구별 클릭이 같은 클릭에 겹쳐 잡히므로
+  // 종류 안에서의 노출 비중과 종류 평균 클릭률 대비로만 본다. 노출이 적으면 판단하지 않고, 글자 없는 소재와 항상 함께 나가는 업체 이름은 비교하지 않는다.
+  const GOOGLE_ASSET_MIN_IMPRESSIONS = 50;
+  const GOOGLE_ASSET_COMPARE_FIELDS = ['HEADLINE', 'LONG_HEADLINE', 'DESCRIPTION', 'BUSINESS_NAME'];
+  function googleAssetCompareView(detail) {
+    const items = googleAssetView(detail).items.filter((i) => i.text && GOOGLE_ASSET_COMPARE_FIELDS.includes(i.field));
+    const groups = GOOGLE_ASSET_COMPARE_FIELDS.map((field) => {
+      const rows = items.filter((i) => i.field === field);
+      if (!rows.length) return null;
+      const impressions = rows.reduce((s, r) => s + r.impressions, 0), clicks = rows.reduce((s, r) => s + r.clicks, 0);
+      const ctr = ratio(clicks, impressions), comparable = field !== 'BUSINESS_NAME' && rows.length >= 2;
+      const list = rows.map((r) => {
+        let verdict = '';
+        if (comparable) verdict = r.impressions < GOOGLE_ASSET_MIN_IMPRESSIONS || ctr === null ? 'few' : r.ctr >= ctr * 1.2 ? 'high' : r.ctr <= ctr * 0.8 ? 'low' : 'same';
+        return { ...r, share: ratio(r.impressions, impressions), verdict };
+      }).sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks);
+      return { field, fieldName: googleFieldName(field), impressions, clicks, ctr, comparable, items: list };
+    }).filter(Boolean);
+    return { groups, minImpressions: GOOGLE_ASSET_MIN_IMPRESSIONS };
+  }
   // 검색어 정렬: 클릭 많은 순 / 노출 많은 순 / 보였는데 클릭 없는 말. 검색 캠페인의 검색어와 합친다.
   const GOOGLE_TERM_SORTS = [{ value: 'clicks', label: '클릭 많은 순' }, { value: 'impressions', label: '노출 많은 순' }, { value: 'noclick', label: '보였는데 클릭 없음' }];
   function googleTermsView(terms, sort) {
@@ -842,7 +862,7 @@
   }
 
   return {
-    REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView, googleDetailView, googleRegionView, googleAbView, googleAssetView, googleCombinationView, googleNetworkView, googleConversionView, googleExtraView, googleAudienceView, googleStatusView, googleCampaignView, googleTermsView, googleRates, googleRegionName, googleFieldName, GOOGLE_AB_TARGET, GOOGLE_TERM_SORTS, GOOGLE_REGION_TILES,
+    REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView, googleDetailView, googleRegionView, googleAbView, googleAssetView, googleCombinationView, googleNetworkView, googleConversionView, googleExtraView, googleAudienceView, googleStatusView, googleCampaignView, googleAssetCompareView, googleTermsView, googleRates, googleRegionName, googleFieldName, GOOGLE_AB_TARGET, GOOGLE_TERM_SORTS, GOOGLE_REGION_TILES,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare, compareCutoffs,
     EVIDENCE_SOURCES, REVIEW_DECISIONS, JOURNAL_MAX_BYTES, journalId, newJournal, validateJournal, journalDigest, importJournal, nextJournalReview,
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows

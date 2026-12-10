@@ -218,12 +218,29 @@
         });
         abChildren.push(el('p', 'ad-gsmall', '심사 상태'), rev);
       }
-      const shownAssets = ui.allAssets ? assets.items : assets.items.slice(0, ASSET_ROWS);
-      const assetTable = el('table', 'ad-table ad-gassets'); assetTable.id = 'adGoogleAssets';
-      renderTable(assetTable, ['종류', '내용', '상태', '노출', '클릭', '클릭률'], shownAssets.map((a) => ({ cells: [a.fieldName, a.text || '—', a.statusName || '—', fmtInt(a.impressions), fmtInt(a.clicks), pct(a.ctr)] })), '소재가 없어요.');
-      abChildren.push(wrapOf(assetTable));
-      if (assets.items.length > ASSET_ROWS) {
-        const btn = el('button', 'msg-choice', ui.allAssets ? '접기' : `소재 모두 보기 (${assets.items.length}개)`); btn.type = 'button';
+      const cmp = Ad.googleAssetCompareView(detail);
+      const wrap = el('div', 'ad-gassets'); wrap.id = 'adGoogleAssets';
+      wrap.append(note(`구글은 한 광고에 제목·설명·업체 이름을 함께 보여 줘요. 그래서 문구별 클릭을 모두 더하면 전체 클릭(${fmtInt(t.clicks)}회)보다 커지는 게 정상이에요. 같은 종류끼리만 비교하고, 노출이 ${cmp.minImpressions}회 미만인 문구는 아직 판단하지 않아요.`, 'ad-gsmall'));
+      const VERDICT = { high: '평균보다 높아요', low: '평균보다 낮아요', same: '평균과 비슷해요', few: '노출이 적어 아직 몰라요' };
+      let hidden = 0;
+      cmp.groups.forEach((g) => {
+        const rows = ui.allAssets ? g.items : g.items.slice(0, ASSET_ROWS); hidden += g.items.length - rows.length;
+        wrap.append(subTitle(`${g.fieldName} · 평균 클릭률 ${pct(g.ctr)}`));
+        if (!g.comparable) wrap.append(note(g.field === 'BUSINESS_NAME' ? '항상 함께 나가는 값이라 비교하지 않아요.' : '비교할 문구가 하나뿐이에요.', 'ad-gsmall'));
+        const list = el('ul', 'ad-gasset-list');
+        rows.forEach((a) => {
+          const item = el('li', 'ad-gasset-item');
+          item.append(el('p', 'ad-gasset-text', a.text), el('p', 'ad-gasset-nums', `노출 비중 ${pct(a.share)} · 클릭 ${fmtInt(a.clicks)}회 · 클릭률 ${pct(a.ctr)}`));
+          if (a.verdict) item.append(el('span', `ad-gasset-verdict is-${a.verdict}`, VERDICT[a.verdict]));
+          list.append(item);
+        });
+        if (!rows.length) list.append(el('li', 'ad-gempty', '문구가 없어요.'));
+        wrap.append(list);
+      });
+      if (!cmp.groups.length) wrap.append(note('글자로 된 문구가 아직 없어요.', 'ad-gempty'));
+      abChildren.push(wrap);
+      if (hidden > 0 || (ui.allAssets && cmp.groups.some((g) => g.items.length > ASSET_ROWS))) {
+        const btn = el('button', 'msg-choice', ui.allAssets ? '접기' : `문구 모두 보기 (${hidden}개 더)`); btn.type = 'button';
         btn.addEventListener('click', () => { ui.allAssets = !ui.allAssets; context.rerender(); });
         abChildren.push(btn);
       }

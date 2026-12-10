@@ -560,4 +560,23 @@ check('googleCampaignView: 실적 없는 새 캠페인도 줄이 남고, 상태�
   assert.equal(Ad.googleStatusView(detail).campaigns.length, 2);
 });
 
+check('googleAssetCompareView: 종류별로 묶고 평균 대비로만 평가하며, 적은 노출·업체 이름·글자 없는 소재는 비교하지 않는다', () => {
+  const t = (field, text) => ({ group: 'g', field, text, status: 'ENABLED' });
+  const s = (field, text, impressions, clicks) => ({ group: 'g', field, text, impressions, clicks, costMicros: 0 });
+  const detail = {
+    assetTexts: [t('HEADLINE', 'A'), t('HEADLINE', 'B'), t('HEADLINE', 'C'), t('BUSINESS_NAME', '병원'), t('DESCRIPTION', 'D1'), t('MARKETING_IMAGE', '')],
+    assets: [s('HEADLINE', 'A', 200, 14), s('HEADLINE', 'B', 100, 2), s('HEADLINE', 'C', 20, 1), s('BUSINESS_NAME', '병원', 300, 18), s('DESCRIPTION', 'D1', 100, 5), s('MARKETING_IMAGE', '', 50, 4)]
+  };
+  const v = Ad.googleAssetCompareView(detail);
+  assert.deepEqual(v.groups.map((g) => [g.field, g.comparable]), [['HEADLINE', true], ['DESCRIPTION', false], ['BUSINESS_NAME', false]]);
+  const head = v.groups[0];
+  assert.deepEqual([head.impressions, head.clicks], [320, 17]);
+  assert.deepEqual(head.items.map((i) => [i.text, i.verdict]), [['A', 'high'], ['B', 'low'], ['C', 'few']]);
+  assert.equal(head.items[0].share, 200 / 320);
+  assert.equal(v.groups[1].items[0].verdict, '');
+  assert.equal(v.groups[2].items[0].verdict, '');
+  assert.equal(v.minImpressions, 50);
+  assert.deepEqual(Ad.googleAssetCompareView({}).groups, []);
+});
+
 console.log(`ad-core: ${count}개 통과`);
