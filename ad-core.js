@@ -429,12 +429,42 @@
   const GOOGLE_PRIMARY = { ELIGIBLE: ['광고 중', 'good'], LEARNING: ['광고 중(맞추는 중)', 'good'], PENDING: ['심사 중', 'wait'], LIMITED: ['일부 제한', 'warn'], NOT_ELIGIBLE: ['광고가 나가지 않아요', 'bad'], MISCONFIGURED: ['설정 확인 필요', 'bad'], PAUSED: ['일시중지', 'warn'], ENDED: ['종료', 'warn'], REMOVED: ['삭제됨', 'bad'] };
   // 화면 맨 위 "지금 상태" 줄. 값이 없는 칸은 빼고, 노출 지역이 나라 전체면 경고를 붙인다.
   // 캠페인 한 개의 종류·상태·예산. 노출 지역 설정은 계정 전체로 읽어 오므로 여기서는 다루지 않는다.
+  // (A/B 테스트 계산은 아래 googleAbTestView)
   const GOOGLE_CHANNELS = { PERFORMANCE_MAX: '자동 최적화(PMax)', SEARCH: '검색 광고' };
   function googleCampaignInfo(c) {
     const primary = c.status === 'PAUSED' ? GOOGLE_PRIMARY.PAUSED : GOOGLE_PRIMARY[c.primaryStatus] || null;
     return { name: c.name || '', type: GOOGLE_CHANNELS[c.channel] || '기타', state: primary ? { label: primary[0], tone: primary[1] } : null, budgetMicros: c.budgetMicros || null, bidding: GOOGLE_BIDDING[c.bidding] || '' };
   }
   // 캠페인 나란히 보기: 실적이 없어도(심사 중 등) 줄을 남겨 새 캠페인이 사라지지 않게 한다. 실적은 이름이 같은 날짜별 줄을 더한다.
+  // A/B 테스트(캠페인 비교): 기존(자동 최적화 PMax)=A안, 새로 켠 검색 광고=B안. 새 안이 처음 노출된 날부터 두 안을 같은 날짜 범위로 비교한다.
+  // 승패는 단정하지 않는다. 비교 기간이 2주가 안 됐거나 두 안 중 하나라도 클릭이 모자라면 "판단하지 않음"으로 둔다.
+  const GOOGLE_AB_MIN_DAYS = 14;   // 요일·학습 영향을 한 번씩 거치도록 최소 2주(운영 합의: 14일마다 검토).
+  const GOOGLE_AB_MIN_CLICKS = 30; // 두 안 모두 이보다 적으면 비율이 한두 번 클릭에 좌우된다.
+  function googleAbTestView(detail) {
+    const list = (Array.isArray(detail?.campaignStatus) ? detail.campaignStatus : []).filter((c) => c && c.name && c.status !== 'REMOVED');
+    if (list.length < 2) return { ready: false };
+    const rows = Array.isArray(detail?.rows) ? detail.rows : [];
+    const baseline = list.find((c) => c.channel === 'PERFORMANCE_MAX') || list[0];
+    const challenger = list.find((c) => c !== baseline && c.channel === 'SEARCH') || list.find((c) => c !== baseline);
+    const rowsOf = (c) => rows.filter((r) => r.campaign === c.name && r.date);
+    const start = rowsOf(challenger).filter((r) => gnum(r.impressions) > 0).map((r) => r.date).sort()[0] || null;
+    const last = rows.map((r) => r.date).filter(Boolean).sort().pop() || null;
+    const build = (c, label) => {
+      const sum = rowsOf(c).filter((r) => !start || r.date >= start).reduce((s, r) => ({ impressions: s.impressions + gnum(r.impressions), clicks: s.clicks + gnum(r.clicks), costMicros: s.costMicros + gnum(r.costMicros), conversions: s.conversions + gnum(r.conversions) }), { impressions: 0, clicks: 0, costMicros: 0, conversions: 0 });
+      return googleRates({ ...googleCampaignInfo(c), ...sum, label, started: sum.impressions > 0, perConvMicros: sum.conversions > 0 ? sum.costMicros / sum.conversions : null });
+    };
+    const a = build(baseline, 'A'), b = build(challenger, 'B');
+    const days = start && last ? daysBetween(start, last) + 1 : 0;
+    const reviewDate = start ? addDays(start, GOOGLE_AB_MIN_DAYS - 1) : null;
+    const md = (iso) => { const [, m, d] = iso.split('-').map(Number); return `${m}/${d}`; };
+    let status, message;
+    if (!b.started) { status = 'waiting'; message = `B안(${b.type})은 아직 광고가 나가지 않았어요. 첫 노출이 생긴 날부터 ${GOOGLE_AB_MIN_DAYS}일 동안 두 안을 같은 기간으로 비교해요.`; }
+    else if (days < GOOGLE_AB_MIN_DAYS || Math.min(a.clicks, b.clicks) < GOOGLE_AB_MIN_CLICKS) {
+      status = 'running';
+      message = `비교 ${days}일째예요(${md(start)}부터). 2주가 지나고 두 안 모두 클릭이 ${GOOGLE_AB_MIN_CLICKS}회 이상 쌓이면 결과를 판단해요. 지금은 A안 ${a.clicks}회, B안 ${b.clicks}회예요. 가장 빠른 판단일은 ${md(reviewDate)}이에요.`;
+    } else { status = 'ready'; message = `비교 ${days}일째로 판단할 수 있는 기간이에요. 목표 달성 한 건당 광고비를 비교해 보세요. 목표 달성이 ${GOOGLE_LOW_CONVERSIONS}건 미만이면 우연일 수 있어요.`; }
+    return { ready: true, a, b, start, last, days, reviewDate, status, message, minDays: GOOGLE_AB_MIN_DAYS, minClicks: GOOGLE_AB_MIN_CLICKS };
+  }
   function googleCampaignView(detail) {
     const list = (Array.isArray(detail?.campaignStatus) ? detail.campaignStatus : []).filter((c) => c.status !== 'REMOVED');
     const rows = Array.isArray(detail?.rows) ? detail.rows : [];
@@ -932,7 +962,7 @@
   }
 
   return {
-    REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView, googleDetailView, googleRegionView, googleAbView, googleAssetView, googleCombinationView, googleNetworkView, googleConversionView, googleExtraView, googleAudienceView, googleStatusView, googleCampaignView, googleAssetCompareView, googleNetworkConversionView, googleInsights, googleSectionSummaries, GOOGLE_LOW_CLICKS, GOOGLE_LOW_CONVERSIONS, googleTermsView, googleRates, googleRegionName, googleFieldName, GOOGLE_AB_TARGET, GOOGLE_TERM_SORTS, GOOGLE_REGION_TILES,
+    REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView, googleDetailView, googleRegionView, googleAbView, googleAssetView, googleCombinationView, googleNetworkView, googleConversionView, googleExtraView, googleAudienceView, googleStatusView, googleCampaignView, googleAbTestView, googleAssetCompareView, googleNetworkConversionView, googleInsights, googleSectionSummaries, GOOGLE_LOW_CLICKS, GOOGLE_LOW_CONVERSIONS, googleTermsView, googleRates, googleRegionName, googleFieldName, GOOGLE_AB_TARGET, GOOGLE_TERM_SORTS, GOOGLE_REGION_TILES,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare, 
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows
   };

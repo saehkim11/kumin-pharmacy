@@ -713,4 +713,35 @@ check('googleSectionSummaries: 노출 전 새 캠페인도 캠페인 수에 센�
   assert.match(s.campaign, /^캠페인 2개, 광고비 합계/);
 });
 
+check('googleAbTestView: 대기→진행→판단 가능, 새 안 첫 노출일부터 같은 날짜 범위로 비교, 승패를 단정하지 않는다', () => {
+  const st = [{ name: 'A캠페인', status: 'ENABLED', primaryStatus: 'LEARNING', channel: 'PERFORMANCE_MAX', budgetMicros: 1000000000 }, { name: 'B검색', status: 'ENABLED', primaryStatus: 'LEARNING', channel: 'SEARCH', budgetMicros: 1000000000 }];
+  const row = (date, campaign, imp, clk, cost, conv) => ({ date, campaign, impressions: imp, clicks: clk, costMicros: cost, conversions: conv });
+  // 대기: B안 노출 없음
+  const waiting = Ad.googleAbTestView({ campaignStatus: st, rows: [row('2026-12-09', 'A캠페인', 100, 5, 500000000, 1), row('2026-12-10', 'A캠페인', 100, 5, 500000000, 0)] });
+  assert.deepEqual([waiting.ready, waiting.status, waiting.start, waiting.b.started], [true, 'waiting', null, false]);
+  assert.match(waiting.message, /B안\(검색 광고\)은 아직 광고가 나가지 않았어요/);
+  assert.deepEqual([waiting.a.impressions, waiting.a.clicks], [200, 10]);
+  assert.deepEqual([waiting.a.label, waiting.b.label], ['A', 'B']);
+  // 진행: B가 12/10에 처음 노출 → A도 12/10 이후만 센다(같은 날짜 범위)
+  const running = Ad.googleAbTestView({ campaignStatus: st, rows: [row('2026-12-09', 'A캠페인', 100, 5, 500000000, 1), row('2026-12-10', 'A캠페인', 100, 4, 400000000, 0), row('2026-12-10', 'B검색', 20, 2, 100000000, 1)] });
+  assert.deepEqual([running.status, running.start, running.days, running.reviewDate], ['running', '2026-12-10', 1, '2026-12-23']);
+  assert.deepEqual([running.a.impressions, running.a.clicks, running.b.impressions, running.b.clicks], [100, 4, 20, 2], 'A안도 B안 첫 노출일 이후만');
+  assert.equal(running.b.perConvMicros, 100000000);
+  assert.match(running.message, /비교 1일째예요\(12\/10부터\)[\s\S]*A안 4회, B안 2회[\s\S]*12\/23/);
+  // 판단 가능: 14일 이상 + 두 안 모두 클릭 30회 이상
+  const days = Array.from({ length: 15 }, (_, i) => `2026-12-${String(10 + i).padStart(2, '0')}`);
+  const full = Ad.googleAbTestView({ campaignStatus: st, rows: days.flatMap((d) => [row(d, 'A캠페인', 100, 3, 100000000, 0), row(d, 'B검색', 50, 3, 50000000, 0)]) });
+  assert.equal(full.status, 'ready'); assert.match(full.message, /판단할 수 있는 기간/);
+  assert.doesNotMatch(full.message, /이겼|더 좋/);
+  // 기간이 충분해도 한쪽 클릭이 모자라면 계속 진행 중
+  const fewClicks = Ad.googleAbTestView({ campaignStatus: st, rows: days.flatMap((d, i) => [row(d, 'A캠페인', 100, 3, 1, 0), row(d, 'B검색', 50, i === 0 ? 5 : 0, 1, 0)]) });
+  assert.equal(fewClicks.status, 'running');
+  // 캠페인이 하나뿐이면 만들지 않는다
+  assert.equal(Ad.googleAbTestView({ campaignStatus: [st[0]], rows: [] }).ready, false);
+  assert.equal(Ad.googleAbTestView({}).ready, false);
+  // PMax·검색 쌍이 아니어도 앞의 두 캠페인으로 비교
+  const other = Ad.googleAbTestView({ campaignStatus: [{ name: 'X', status: 'ENABLED', channel: 'SEARCH' }, { name: 'Y', status: 'ENABLED', channel: 'SEARCH' }], rows: [] });
+  assert.deepEqual([other.ready, other.a.name, other.b.name], [true, 'X', 'Y']);
+});
+
 console.log(`ad-core: ${count}개 통과`);

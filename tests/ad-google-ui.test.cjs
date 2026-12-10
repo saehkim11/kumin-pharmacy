@@ -266,12 +266,18 @@ async function richChecks(page, width) {
   assert.match(states, /강동구 검색 테스트[\s\S]*검색 광고[\s\S]*심사 중/);
   assert.equal(await page.locator('#adGoogleNow').getByText('광고 상태', { exact: true }).count(), 0, '캠페인이 여러 개면 첫 캠페인 상태만 크게 보이지 않는다');
   assert.equal(await page.locator('#adGoogleCampaignCompare .ad-ab-card').count(), 2);
+  // A/B 테스트 구역은 접힌 묶음이 아니라 핵심 발견 바로 아래에 펼쳐진 채 있고, 지도보다 위에 있다
+  assert.equal(await page.locator('#gsec-abtest').evaluate((n) => n.open), true);
+  assert.equal(await page.evaluate(() => !document.querySelector('#adGoogleMore').contains(document.querySelector('#gsec-abtest'))), true, '자세히 보기 묶음 밖');
+  assert.equal(await page.evaluate(() => { const a = document.querySelector('#gsec-abtest'), ins = document.querySelector('#adGoogleInsights'), map = document.querySelector('#gsec-map'); return Boolean(ins.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING) && Boolean(a.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING); }), true, '핵심 발견 → A/B 테스트 → 지도 순서');
+  assert.match(await page.locator('#adGoogleAbStatus').innerText(), /B안\(검색 광고\)은 아직 광고가 나가지 않았어요[\s\S]*14일/);
+  assert.match(await page.locator('#adGoogleCampaignCompare').innerText(), /A안[\s\S]*Campaign #1[\s\S]*B안[\s\S]*강동구 검색 테스트/);
   const compare = await page.locator('#adGoogleCampaignCompare').innerText();
   assert.match(compare, /강동구 검색 테스트/);
   assert.match(compare, /아직 광고가 나가지 않았어요/);
   assert.equal((compare.match(/아직 광고가 나가지 않았어요/g) || []).length, 1, '실적이 있는 캠페인에는 안내가 없다');
   await noOverflow(page, width, '캠페인 두 개');
-  await shot(page, width, 'google-two-campaigns', '#gsec-campaigns');
+  await shot(page, width, 'google-two-campaigns', '#gsec-abtest');
   // 캠페인이 둘 이상 실적을 냈으면 캠페인별 표가 생긴다
   await loadRich(page, richDetail({ campaignStatus: twoCampaigns, rows: [{ date: '2026-12-01', campaign: 'Campaign #1', status: 'ENABLED', ...m(100, 2, 1000000) }, { date: '2026-12-01', campaign: '구민동물병원 | 강동구 검색 테스트', status: 'ENABLED', ...m(10, 1, 1000000) }] }));
   assert.equal(await page.locator('#adGoogleCampaigns tbody tr').count(), 2);
