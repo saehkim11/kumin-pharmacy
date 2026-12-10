@@ -150,6 +150,24 @@ async function richChecks(page, width) {
   await loadRich(page, { rows: [], accountName: '구민동물병원' });
   assert.equal(await page.locator('#adGoogleMap').count(), 0);
   await noOverflow(page, width, '거의 빈 값');
+  // 캠페인이 두 개(자동 최적화 + 새로 켠 검색, 아직 노출 없음): 상태 줄과 나란히 보기에 둘 다 보인다
+  const twoCampaigns = [{ name: 'Campaign #1', status: 'ENABLED', primaryStatus: 'LEARNING', bidding: 'MAXIMIZE_CONVERSIONS', budgetMicros: 1000000000, channel: 'PERFORMANCE_MAX' }, { name: '구민동물병원 | 강동구 검색 테스트', status: 'ENABLED', primaryStatus: 'PENDING', bidding: 'MAXIMIZE_CONVERSIONS', budgetMicros: 1000000000, channel: 'SEARCH' }];
+  await loadRich(page, richDetail({ campaignStatus: twoCampaigns }));
+  const states = await page.locator('#adGoogleCampaignStates').innerText();
+  assert.match(states, /Campaign #1[\s\S]*자동 최적화\(PMax\)[\s\S]*광고 중\(맞추는 중\)/);
+  assert.match(states, /강동구 검색 테스트[\s\S]*검색 광고[\s\S]*심사 중/);
+  assert.equal(await page.locator('#adGoogleNow').getByText('광고 상태', { exact: true }).count(), 0, '캠페인이 여러 개면 첫 캠페인 상태만 크게 보이지 않는다');
+  assert.equal(await page.locator('#adGoogleCampaignCompare .ad-ab-card').count(), 2);
+  const compare = await page.locator('#adGoogleCampaignCompare').innerText();
+  assert.match(compare, /강동구 검색 테스트/);
+  assert.match(compare, /아직 광고가 나가지 않았어요/);
+  assert.equal((compare.match(/아직 광고가 나가지 않았어요/g) || []).length, 1, '실적이 있는 캠페인에는 안내가 없다');
+  await noOverflow(page, width, '캠페인 두 개');
+  await shot(page, width, 'google-two-campaigns', '#gsec-campaigns');
+  // 캠페인이 하나뿐이면 나란히 보기를 만들지 않는다
+  await loadRich(page, richDetail());
+  assert.equal(await page.locator('#adGoogleCampaignCompare').count(), 0);
+  assert.equal(await page.locator('#adGoogleCampaignStates').count(), 0);
 }
 (async () => {
   const server = spawn(process.execPath, ['node_modules/http-server/bin/http-server', '-a', '127.0.0.1', '-p', '4203', '-c-1', '.'], { stdio: 'ignore' });

@@ -52,19 +52,25 @@
       card.append(el('span', 'ad-gnow-label', label), v);
       cards.append(card);
     };
-    if (status.adState) item('광고 상태', status.adState.label, status.adState.tone);
+    const many = status.campaigns.length > 1;
+    if (status.adState && !many) item('광고 상태', status.adState.label, status.adState.tone);
     if (status.strength) item('광고 강도', status.strength);
-    if (status.budgetMicros) item('하루 예산', micros(status.budgetMicros));
+    if (status.budgetMicros && !many) item('하루 예산', micros(status.budgetMicros));
     if (status.bidding) item('입찰 방식', status.bidding);
     if (status.regionCount || status.wideArea) item('노출 지역', status.wideArea ? '대한민국 전체' : `${status.regionCount}곳`, status.wideArea ? 'bad' : '');
     if (status.conversions.length) item('전환 목표', status.conversions.join(', '));
+    if (many) {
+      const list = el('ul', 'ad-gnow-camps'); list.id = 'adGoogleCampaignStates';
+      status.campaigns.forEach((c) => list.append(el('li', '', `${c.name} · ${c.type} · ${c.state ? c.state.label : '상태 확인 중'} · 하루 예산 ${c.budgetMicros ? micros(c.budgetMicros) : '—'}`)));
+      now.append(list);
+    }
     if (cards.childElementCount) now.append(cards);
     if (status.regionNames.length && !status.wideArea) now.append(note(`노출 지역: ${status.regionNames.join(', ')}`, 'ad-gnow-regions'));
     if (status.wideArea) {
       const warn = el('p', 'ad-gwarn', '노출 지역이 대한민국 전체로 보여요. 약국 가까운 동네만 고르면 광고비를 아낄 수 있어요. 구글 광고에서 지역을 좁혀 주세요.');
       warn.setAttribute('role', 'alert'); now.append(warn);
     }
-    if (!cards.childElementCount && !status.wideArea) now.hidden = true;
+    if (!cards.childElementCount && !status.wideArea && !many) now.hidden = true;
 
     // ---------- 요약 카드 ----------
     const kpi = [
@@ -157,6 +163,25 @@
       termChildren.push(hint);
     }
     body.push(section('gsec-terms', '클릭을 만든 말', '사람들이 구글에서 실제로 친 말이에요. 클릭이 난 말은 초록색으로 표시돼요.', termChildren));
+
+    // ---------- 2-1. 캠페인 나란히 보기(PMax와 검색 등) ----------
+    const camps = Ad.googleCampaignView(detail);
+    if (camps.comparable) {
+      const wrap = el('div', 'ad-ab ad-gab'); wrap.id = 'adGoogleCampaignCompare';
+      camps.campaigns.forEach((c) => {
+        const card = el('article', 'ad-ab-card');
+        const title = el('p', 'ad-ab-title'); title.append(el('span', 'ad-ab-label', c.type), el('span', '', c.name));
+        card.append(title);
+        card.append(note(`${c.state ? c.state.label : '상태 확인 중'} · 하루 예산 ${c.budgetMicros ? micros(c.budgetMicros) : '—'}`));
+        if (!c.started) card.append(note('아직 광고가 나가지 않았어요. 첫 노출이 생기면 숫자가 채워져요.', 'ad-gempty'));
+        const nums = el('dl', 'ad-ab-numbers');
+        [['노출', `${fmtInt(c.impressions)}회`], ['클릭', `${fmtInt(c.clicks)}회`], ['클릭률', pct(c.ctr)], ['광고비', micros(c.costMicros)], ['클릭당 광고비', micros(c.cpcMicros)], ['전환', `${conv(c.conversions)}건`]].forEach(([name, value]) => {
+          const box = el('div'); box.append(el('dt', '', name), el('dd', '', value)); nums.append(box);
+        });
+        card.append(nums); wrap.append(card);
+      });
+      body.push(section('gsec-campaigns', '캠페인 나란히 보기', '자동 최적화(PMax)와 검색 광고처럼 방식이 다른 캠페인을 같은 기간으로 비교해요. 두 캠페인이 같은 사람에게 함께 나갈 수 있으니 합계는 위의 요약 카드로 확인하세요.', [wrap]));
+    }
 
     // ---------- 3. A/B 테스트 준비 ----------
     const ab = Ad.googleAbView(detail);

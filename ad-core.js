@@ -532,6 +532,23 @@
   const GOOGLE_BIDDING = { MAXIMIZE_CONVERSIONS: '전환수 최대화', MAXIMIZE_CONVERSION_VALUE: '전환 가치 최대화', TARGET_CPA: '목표 전환당 비용', TARGET_ROAS: '목표 광고비 수익률', MAXIMIZE_CLICKS: '클릭수 최대화', TARGET_SPEND: '클릭수 최대화', MANUAL_CPC: '직접 클릭당 비용', TARGET_IMPRESSION_SHARE: '노출 점유율 목표', MANUAL_CPM: '직접 노출당 비용', TARGET_CPM: '목표 노출당 비용' };
   const GOOGLE_PRIMARY = { ELIGIBLE: ['광고 중', 'good'], LEARNING: ['광고 중(맞추는 중)', 'good'], PENDING: ['심사 중', 'wait'], LIMITED: ['일부 제한', 'warn'], NOT_ELIGIBLE: ['광고가 나가지 않아요', 'bad'], MISCONFIGURED: ['설정 확인 필요', 'bad'], PAUSED: ['일시중지', 'warn'], ENDED: ['종료', 'warn'], REMOVED: ['삭제됨', 'bad'] };
   // 화면 맨 위 "지금 상태" 줄. 값이 없는 칸은 빼고, 노출 지역이 나라 전체면 경고를 붙인다.
+  // 캠페인 한 개의 종류·상태·예산. 노출 지역 설정은 계정 전체로 읽어 오므로 여기서는 다루지 않는다.
+  const GOOGLE_CHANNELS = { PERFORMANCE_MAX: '자동 최적화(PMax)', SEARCH: '검색 광고' };
+  function googleCampaignInfo(c) {
+    const primary = c.status === 'PAUSED' ? GOOGLE_PRIMARY.PAUSED : GOOGLE_PRIMARY[c.primaryStatus] || null;
+    return { name: c.name || '', type: GOOGLE_CHANNELS[c.channel] || '기타', state: primary ? { label: primary[0], tone: primary[1] } : null, budgetMicros: c.budgetMicros || null, bidding: GOOGLE_BIDDING[c.bidding] || '' };
+  }
+  // 캠페인 나란히 보기: 실적이 없어도(심사 중 등) 줄을 남겨 새 캠페인이 사라지지 않게 한다. 실적은 이름이 같은 날짜별 줄을 더한다.
+  function googleCampaignView(detail) {
+    const list = (Array.isArray(detail?.campaignStatus) ? detail.campaignStatus : []).filter((c) => c.status !== 'REMOVED');
+    const rows = Array.isArray(detail?.rows) ? detail.rows : [];
+    const campaigns = list.map((c) => {
+      const mine = rows.filter((r) => r.campaign === c.name);
+      const sum = mine.reduce((s, r) => ({ impressions: s.impressions + gnum(r.impressions), clicks: s.clicks + gnum(r.clicks), costMicros: s.costMicros + gnum(r.costMicros), conversions: s.conversions + gnum(r.conversions) }), { impressions: 0, clicks: 0, costMicros: 0, conversions: 0 });
+      return googleRates({ ...googleCampaignInfo(c), ...sum, started: sum.impressions > 0 });
+    });
+    return { campaigns, comparable: campaigns.length >= 2 };
+  }
   function googleStatusView(detail) {
     const campaigns = (Array.isArray(detail?.campaignStatus) ? detail.campaignStatus : []).filter((c) => c.status !== 'REMOVED');
     const c = campaigns[0] || null;
@@ -546,7 +563,7 @@
       budgetMicros: c && c.budgetMicros ? c.budgetMicros : null,
       bidding: c ? GOOGLE_BIDDING[c.bidding] || '' : '',
       regionCount: region.count, regionNames: region.names, wideArea: region.wide,
-      conversions, campaignCount: campaigns.length,
+      conversions, campaignCount: campaigns.length, campaigns: campaigns.map(googleCampaignInfo),
       isAuto: Boolean(c && c.channel === 'PERFORMANCE_MAX'),
       themes: (Array.isArray(detail?.searchThemes) ? detail.searchThemes : []).filter((t) => typeof t === 'string' && t)
     };
@@ -825,7 +842,7 @@
   }
 
   return {
-    REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView, googleDetailView, googleRegionView, googleAbView, googleAssetView, googleCombinationView, googleNetworkView, googleConversionView, googleExtraView, googleAudienceView, googleStatusView, googleTermsView, googleRates, googleRegionName, googleFieldName, GOOGLE_AB_TARGET, GOOGLE_TERM_SORTS, GOOGLE_REGION_TILES,
+    REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView, googleDetailView, googleRegionView, googleAbView, googleAssetView, googleCombinationView, googleNetworkView, googleConversionView, googleExtraView, googleAudienceView, googleStatusView, googleCampaignView, googleTermsView, googleRates, googleRegionName, googleFieldName, GOOGLE_AB_TARGET, GOOGLE_TERM_SORTS, GOOGLE_REGION_TILES,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare, compareCutoffs,
     EVIDENCE_SOURCES, REVIEW_DECISIONS, JOURNAL_MAX_BYTES, journalId, newJournal, validateJournal, journalDigest, importJournal, nextJournalReview,
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows

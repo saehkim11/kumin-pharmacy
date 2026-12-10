@@ -544,4 +544,20 @@ check('googleDetailView: 두 검색어 보고서가 겹칠 수 있어 한 곳만
   assert.deepEqual(fallback.searchTerms.map((t) => [t.label, t.impressions]), [['강아지', 1]]);
 });
 
+check('googleCampaignView: 실적 없는 새 캠페인도 줄이 남고, 상태·종류가 붙는다', () => {
+  const detail = {
+    campaignStatus: [{ name: 'Campaign #1', status: 'ENABLED', primaryStatus: 'LEARNING', channel: 'PERFORMANCE_MAX', bidding: 'MAXIMIZE_CONVERSIONS', budgetMicros: 1000000000 }, { name: '검색 테스트', status: 'ENABLED', primaryStatus: 'PENDING', channel: 'SEARCH', bidding: 'MAXIMIZE_CONVERSIONS', budgetMicros: 1000000000 }, { name: '옛 캠페인', status: 'REMOVED', channel: 'SEARCH' }],
+    rows: [{ date: '2026-12-09', campaign: 'Campaign #1', impressions: 300, clicks: 12, costMicros: 1200000000, conversions: 1 }, { date: '2026-12-10', campaign: 'Campaign #1', impressions: 100, clicks: 6, costMicros: 600000000, conversions: 0 }]
+  };
+  const v = Ad.googleCampaignView(detail);
+  assert.equal(v.comparable, true);
+  assert.deepEqual(v.campaigns.map((c) => [c.name, c.type, c.state.label, c.started]), [['Campaign #1', '자동 최적화(PMax)', '광고 중(맞추는 중)', true], ['검색 테스트', '검색 광고', '심사 중', false]]);
+  assert.deepEqual([v.campaigns[0].impressions, v.campaigns[0].clicks, v.campaigns[0].costMicros, v.campaigns[0].conversions], [400, 18, 1800000000, 1]);
+  assert.equal(v.campaigns[0].ctr, 18 / 400);
+  assert.deepEqual([v.campaigns[1].impressions, v.campaigns[1].ctr, v.campaigns[1].cpcMicros], [0, null, null]);
+  assert.equal(Ad.googleCampaignView({ campaignStatus: [detail.campaignStatus[0]], rows: detail.rows }).comparable, false);
+  assert.deepEqual(Ad.googleCampaignView({}).campaigns, []);
+  assert.equal(Ad.googleStatusView(detail).campaigns.length, 2);
+});
+
 console.log(`ad-core: ${count}개 통과`);

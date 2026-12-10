@@ -60,6 +60,7 @@ ERP **광고 효율** 화면에 **"다음 광고 검토"** 기능을 추가하�
 - 5단계 완료: qa:static 통과, qa:unit 전체 통과, ad-naver-detail 6·ad-sync 10·ad-local-server 8 통과, ad-google-ui 통과, qa:smoke 2개 통과.
 
 - 2026-12-10 커밋 e179028(기능·테스트). 사용자 승인 후 추가 처리: ① 옛 handoff 덮어쓰기(이 파일 커밋) ② `ad_change_log` id 11(구글 PMax 일예산 1,000원), id 12(구글 강동구 검색 캠페인 켬) 기록 ③ Supabase 함수 `ad-sync-google` **v21 배포**(verify_jwt true 유지, campaign.id 추가·지표 null 처리). 배포 후 로그인 없이 호출하면 401(차단) 확인. 관리자 로그인으로 실제 데이터 조회는 아직 확인 못함. ④ 직원 계정 확인은 사용자 결정으로 보류(필요할 때 시험).
+- 2026-12-10 추가(사용자 승인): ① 구글 검색 테스트 캠페인 노출 지역을 Campaign #1과 같은 13곳으로 확대(API로 12곳 추가, 읽기로 두 캠페인 지역 일치 확인, ad_change_log id 13). 비교 기준은 "강동구끼리"에서 "같은 13곳 캠페인 전체 숫자끼리"로 바뀜(설계서 반영, 지역 분리 조회 불필요). ② 구글 화면에 "캠페인 나란히 보기"(PMax·검색, 노출 0이어도 "아직 광고가 나가지 않았어요" 표시)와 두 캠페인 상태 줄 추가: ad-core `googleCampaignView`·`googleStatusView.campaigns`, ad-google-view, 시험(ad-core 58, ad-google-ui 두 캠페인 사례, 1440·768·390px). qa:static·unit·review-ui·smoke 통과.
 - 남은 일: 관리자 화면 구글 탭에서 실제 조회 확인(사용자 로그인 필요), 기능 push/PR/배포는 요청 시에만. 미커밋: docs/ads-experiment-design-prompt.md, docs/kakao-map-setup.md, tools/check-kakao-*.cjs, docs/superpowers/specs/2026-12-01-ad-change-log-design.md(의도적으로 제외).
 
 ## 8. 참고: Codex 로그 위치
