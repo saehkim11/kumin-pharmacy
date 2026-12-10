@@ -88,3 +88,52 @@ export function buildConversionRows({ conversionBatches, from, to, snapshot }) {
   }
   return [...sums.values()].filter((s) => s.conversions || s.all).map((s) => ({ snapshot_date: snapshot.date, snapshot_slot: snapshot.slot, snapshot_at: snapshot.at, perf_date: s.date, campaign_id: s.id, action_name: s.name, conversions: round2(s.conversions), all_conversions: round2(s.all) }));
 }
+
+// ---------- 검색어·문구(소재) 일별 성과 ----------
+// 구글 광고 개선(어떤 말·문구가 반응이 있나)의 근거라 날짜별로 남긴다. 같은 날짜·키는 최신 값으로 덮어쓴다(저장 시각별 이력은 두지 않는다).
+export const TEXT_SYNC_DAYS = 7;
+export function makeTextQueries(from, to) {
+  dateRange(from, to);
+  const when = `segments.date BETWEEN '${from}' AND '${to}'`;
+  const m = 'metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions';
+  return {
+    campaignTerms: `SELECT campaign.id, segments.date, campaign_search_term_view.search_term, ${m} FROM campaign_search_term_view WHERE ${when}`,
+    searchTerms: `SELECT campaign.id, segments.date, search_term_view.search_term, ${m} FROM search_term_view WHERE ${when}`,
+    assets: `SELECT campaign.id, asset_group.id, segments.date, asset_group_asset.field_type, asset.text_asset.text, ${m} FROM asset_group_asset WHERE ${when}`
+  };
+}
+const TERM_MAX = 80, ASSET_MAX = 200;
+const metricsOf = (r) => ({ impressions: amount(r.metrics?.impressions), clicks: amount(r.metrics?.clicks), cost_micros: amount(r.metrics?.costMicros), conversions: amount(r.metrics?.conversions) });
+const toRow = (m) => ({ impressions: Math.round(m.impressions), clicks: Math.round(m.clicks), cost_micros: Math.round(m.cost_micros), conversions: round2(m.conversions) });
+
+// 검색어: 두 보고서(PMax용·검색용)에 같은 줄이 있을 수 있어 더하지 않고 노출이 큰 쪽 한 줄만 쓴다. 비어 있거나 80자를 넘는 말은 저장하지 않는다.
+export function buildTermRows({ campaignTermBatches, searchTermBatches, from, to, syncedAt }) {
+  const dates = dateRange(from, to);
+  const best = new Map();
+  const take = (r, term) => {
+    const date = r.segments?.date, text = String(term || '').trim();
+    if (!dates.includes(date) || !text || text.length > TERM_MAX) return;
+    const id = idOf(r.campaign?.id), m = metricsOf(r), key = `${id}|${date}|${text}`;
+    const prev = best.get(key);
+    if (!prev || m.impressions > prev.m.impressions) best.set(key, { id, date, text, m });
+  };
+  for (const r of results(campaignTermBatches)) take(r, r.campaignSearchTermView?.searchTerm);
+  for (const r of results(searchTermBatches)) take(r, r.searchTermView?.searchTerm);
+  return [...best.values()].map(({ id, date, text, m }) => ({ perf_date: date, campaign_id: id, term: text, ...toRow(m), synced_at: syncedAt }));
+}
+
+// 문구(글자 소재): 같은 소재가 여러 조합에 쓰이므로 소재끼리 합산하면 캠페인 합계를 넘는다. 합계는 캠페인 표를 쓰고 여기서는 소재끼리 비교만 한다.
+// 글자가 없는 소재(이미지 등)는 저장하지 않는다.
+export function buildAssetRows({ assetBatches, from, to, syncedAt }) {
+  const dates = dateRange(from, to);
+  const sums = new Map();
+  for (const r of results(assetBatches)) {
+    const date = r.segments?.date, text = String(r.asset?.textAsset?.text || '').trim(), field = String(r.assetGroupAsset?.fieldType || '');
+    if (!dates.includes(date) || !text || text.length > ASSET_MAX || !field) continue;
+    const campaign = idOf(r.campaign?.id), group = idOf(r.assetGroup?.id), m = metricsOf(r), key = `${date}|${group}|${field}|${text}`;
+    const s = sums.get(key) || { date, campaign, group, field, text, m: { impressions: 0, clicks: 0, cost_micros: 0, conversions: 0 } };
+    for (const k of Object.keys(s.m)) s.m[k] += m[k];
+    sums.set(key, s);
+  }
+  return [...sums.values()].map((s) => ({ perf_date: s.date, campaign_id: s.campaign, asset_group_id: s.group, field_type: s.field, asset_text: s.text, ...toRow(s.m), synced_at: syncedAt }));
+}

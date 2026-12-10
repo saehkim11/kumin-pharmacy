@@ -80,6 +80,36 @@ const conversions = [{ results: [
     for (const key of Object.keys(rows[0])) assert.equal(/search|term|keyword|phone|name$/.test(key) && key !== 'campaign_name', false, key);
   });
 
+
+  check('검색어: 두 보고서가 겹치면 더하지 않고 큰 쪽 한 줄, 빈 말·긴 말은 뺀다', () => {
+    const at = '2026-12-10T11:35:00.000Z';
+    const term = (id, date, text, imp, clk) => ({ campaign: { id }, segments: { date }, campaignSearchTermView: { searchTerm: text }, metrics: { impressions: String(imp), clicks: String(clk), costMicros: '0', conversions: 0 } });
+    const sTerm = (id, date, text, imp, clk) => ({ campaign: { id }, segments: { date }, searchTermView: { searchTerm: text }, metrics: { impressions: String(imp), clicks: String(clk), costMicros: '0', conversions: 0 } });
+    const rows = m.buildTermRows({
+      campaignTermBatches: [{ results: [term('111', '2026-12-09', '동물 약국', 3, 1), term('111', '2026-12-09', '', 5, 0), term('111', '2026-12-09', 'x'.repeat(81), 5, 0), term('111', '2026-11-01', '옛날', 9, 9)] }],
+      searchTermBatches: [{ results: [sTerm('111', '2026-12-09', '동물 약국', 5, 2), sTerm('222', '2026-12-10', '강동구 동물병원', 7, 1)] }],
+      from: '2026-12-04', to: '2026-12-10', syncedAt: at });
+    assert.deepEqual(rows.map((r) => [r.perf_date, r.campaign_id, r.term, r.impressions, r.clicks]).sort(), [['2026-12-09', '111', '동물 약국', 5, 2], ['2026-12-10', '222', '강동구 동물병원', 7, 1]]);
+    assert.equal(rows[0].synced_at, at);
+    assert.deepEqual(m.buildTermRows({ campaignTermBatches: [], searchTermBatches: [], from: '2026-12-04', to: '2026-12-10', syncedAt: at }), []);
+  });
+
+  check('문구: 같은 날 같은 소재는 합치고, 글자 없는 소재·범위 밖은 뺀다', () => {
+    const at = '2026-12-10T11:35:00.000Z';
+    const a = (date, text, field, imp, clk, cost) => ({ campaign: { id: '111' }, assetGroup: { id: '9' }, segments: { date }, asset: text === null ? {} : { textAsset: { text } }, assetGroupAsset: { fieldType: field }, metrics: { impressions: String(imp), clicks: String(clk), costMicros: String(cost), conversions: 0 } });
+    const rows = m.buildAssetRows({ assetBatches: [{ results: [a('2026-12-09', '예방약 차이 쉽게 설명', 'HEADLINE', 24, 3, 311628618), a('2026-12-09', '예방약 차이 쉽게 설명', 'HEADLINE', 6, 1, 100000000), a('2026-12-09', null, 'MARKETING_IMAGE', 50, 4, 0), a('2026-11-01', '옛 문구', 'HEADLINE', 9, 9, 0)] }], from: '2026-12-04', to: '2026-12-10', syncedAt: at });
+    assert.equal(rows.length, 1);
+    assert.deepEqual([rows[0].asset_text, rows[0].field_type, rows[0].asset_group_id, rows[0].impressions, rows[0].clicks, rows[0].cost_micros], ['예방약 차이 쉽게 설명', 'HEADLINE', '9', 30, 4, 411628618]);
+    assert.throws(() => m.buildAssetRows({ assetBatches: [{ results: [a('2026-12-09', '문구', 'HEADLINE', -1, 0, 0)] }], from: '2026-12-04', to: '2026-12-10', syncedAt: at }));
+  });
+
+  check('검색어·문구 조회문도 읽기 전용이고 날짜가 틀리면 만들지 않는다', () => {
+    const q = m.makeTextQueries('2026-12-04', '2026-12-10');
+    for (const text of Object.values(q)) { assert.match(text, /^SELECT /); assert.match(text, /BETWEEN '2026-12-04' AND '2026-12-10'/); }
+    assert.throws(() => m.makeTextQueries("2026-12-04' OR 1=1", '2026-12-10'));
+    assert.equal(m.TEXT_SYNC_DAYS, 7);
+  });
+
   for (const [name, fn] of queue) {
     try { await fn(); count += 1; } catch (error) { console.error(`FAIL: ${name}\n${error.message}`); process.exitCode = 1; }
   }

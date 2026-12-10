@@ -2,7 +2,7 @@
 // 구글에는 읽기 조회만 한다(광고 생성·수정 없음). 로그인 대신 비밀 문구(x-cron-secret)로 확인한다(네이버 자동 저장과 같은 방식).
 // 비밀 문구 확인은 DB 함수 public.ad_cron_secret_ok, 저장은 DB 함수 public.ad_cron_upsert_google(둘 다 서비스 역할 전용)만 쓴다.
 // 구글 키는 ad-sync-google 과 같은 Secrets를 쓴다: GOOGLE_ADS_CLIENT_ID, GOOGLE_ADS_CLIENT_SECRET, GOOGLE_ADS_REFRESH_TOKEN, GOOGLE_ADS_CUSTOMER_ID(선택: GOOGLE_ADS_LOGIN_CUSTOMER_ID)
-import { SYNC_DAYS, addDays, buildConversionRows, buildDailyRows, kstNow, makeCronQueries, slotOf } from './mapping.mjs';
+import { SYNC_DAYS, TEXT_SYNC_DAYS, addDays, buildAssetRows, buildConversionRows, buildDailyRows, buildTermRows, kstNow, makeCronQueries, makeTextQueries, slotOf } from './mapping.mjs';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -31,6 +31,7 @@ Deno.serve(async (req) => {
   try { queries = makeCronQueries(from, to); } catch { return json({ saved: 0, message: '기간을 만들지 못했어요.' }, 500); }
 
   let batches: Record<string, any>;
+  let run: (query: string) => Promise<any> = async () => { throw new Error('not ready'); };
   try {
     const token = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken, grant_type: 'refresh_token' }) });
     if (!token.ok) return json({ saved: 0, message: '구글 계정 권한을 확인해 주세요.' }, 502);
@@ -38,7 +39,7 @@ Deno.serve(async (req) => {
     if (!accessToken) return json({ saved: 0, message: '구글 계정 권한을 확인해 주세요.' }, 502);
     const headers: Record<string, string> = { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' };
     if (managerId) headers['login-customer-id'] = managerId;
-    const run = async (query: string) => {
+    run = async (query: string) => {
       const res = await fetch(`https://googleads.googleapis.com/v26/customers/${customerId}/googleAds:searchStream`, { method: 'POST', headers, body: JSON.stringify({ query }) });
       if (!res.ok) throw new Error('google');
       return await res.json();
@@ -58,5 +59,18 @@ Deno.serve(async (req) => {
   // 4) DB 함수로 저장
   const saved = await fetch(`${url}/rest/v1/rpc/ad_cron_upsert_google`, { method: 'POST', headers: db, body: JSON.stringify({ p_daily: daily, p_conversions: conversions }) });
   if (!saved.ok) return json({ saved: 0, from, to, message: '저장하지 못했어요.' }, 502);
-  return json({ saved: Number(await saved.json()) || 0, daily: daily.length, conversions: conversions.length, slot: snapshot.slot, from, to });
+  const savedCount = Number(await saved.json()) || 0;
+
+  // 5) 검색어·문구 일별 성과(최근 7일, 같은 날짜·키는 최신 값으로 덮어씀). 여기서 실패해도 위의 저장은 그대로 두고 알린다.
+  let textSaved = 0, textMessage = '';
+  try {
+    const textFrom = addDays(to, -(TEXT_SYNC_DAYS - 1));
+    const tq = makeTextQueries(textFrom, to);
+    const [campaignTerms, searchTerms, assets] = await Promise.all([run(tq.campaignTerms), run(tq.searchTerms), run(tq.assets)]);
+    const terms = buildTermRows({ campaignTermBatches: campaignTerms, searchTermBatches: searchTerms, from: textFrom, to, syncedAt: snapshot.at });
+    const assetRows = buildAssetRows({ assetBatches: assets, from: textFrom, to, syncedAt: snapshot.at });
+    const savedText = await fetch(`${url}/rest/v1/rpc/ad_cron_upsert_google_text`, { method: 'POST', headers: db, body: JSON.stringify({ p_terms: terms, p_assets: assetRows }) });
+    if (!savedText.ok) textMessage = '검색어·문구를 저장하지 못했어요.'; else textSaved = Number(await savedText.json()) || 0;
+  } catch { textMessage = '검색어·문구를 읽지 못해 저장하지 않았어요.'; }
+  return json({ saved: savedCount, daily: daily.length, conversions: conversions.length, textSaved, textMessage, slot: snapshot.slot, from, to });
 });
