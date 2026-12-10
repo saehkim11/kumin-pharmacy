@@ -110,6 +110,28 @@ const conversions = [{ results: [
     assert.equal(m.TEXT_SYNC_DAYS, 7);
   });
 
+  check('나간 곳·기기별: 같은 줄은 합치고 값이 없는 줄은 뺀다', () => {
+    const at = '2026-12-10T11:35:00.000Z';
+    const r = (date, network, device, imp, clk, cost, conv) => ({ campaign: { id: '111' }, segments: { date, adNetworkType: network, device }, metrics: { impressions: String(imp), clicks: String(clk), costMicros: String(cost), conversions: conv } });
+    const rows = m.buildSurfaceRows({ surfaceBatches: [{ results: [r('2026-12-09', 'YOUTUBE', 'MOBILE', 300, 17, 1800000000, 1), r('2026-12-09', 'YOUTUBE', 'MOBILE', 13, 1, 71000000, 0), r('2026-12-09', 'MAPS', 'MOBILE', 5, 0, 0, 0), r('2026-12-09', 'SEARCH', 'TABLET', 0, 0, 0, 0), r('2026-11-01', 'YOUTUBE', 'MOBILE', 99, 9, 9, 0)] }], from: '2026-12-04', to: '2026-12-10', syncedAt: at });
+    assert.deepEqual(rows.map((x) => [x.perf_date, x.network, x.device, x.impressions, x.clicks, x.cost_micros, x.conversions]), [['2026-12-09', 'YOUTUBE', 'MOBILE', 313, 18, 1871000000, 1], ['2026-12-09', 'MAPS', 'MOBILE', 5, 0, 0, 0]]);
+    assert.equal(rows[0].synced_at, at);
+    assert.throws(() => m.buildSurfaceRows({ surfaceBatches: [{ results: [r('2026-12-09', 'YOUTUBE', 'MOBILE', -1, 0, 0, 0)] }], from: '2026-12-04', to: '2026-12-10', syncedAt: at }));
+  });
+
+  check('나간 곳별 전환 종류: 길찾기·전화를 곳마다 남기고 0건은 뺀다', () => {
+    const at = '2026-12-10T11:35:00.000Z';
+    const c = (date, network, action, conv) => ({ campaign: { id: '111' }, segments: { date, adNetworkType: network, conversionActionName: action }, metrics: { conversions: conv, allConversions: conv } });
+    const rows = m.buildSurfaceConversionRows({ conversionBatches: [{ results: [c('2026-12-09', 'YOUTUBE', '길찾기', 1), c('2026-12-07', 'YOUTUBE', '길찾기', 1), c('2026-12-09', 'SEARCH', '전화 문의', 0), c('2026-12-09', 'YOUTUBE', '', 1)] }], from: '2026-12-04', to: '2026-12-10', syncedAt: at });
+    assert.deepEqual(rows.map((x) => [x.perf_date, x.network, x.action_name, x.conversions]).sort(), [['2026-12-07', 'YOUTUBE', '길찾기', 1], ['2026-12-09', 'YOUTUBE', '길찾기', 1]]);
+  });
+
+  check('나간 곳 조회문도 읽기 전용이고 날짜가 틀리면 만들지 않는다', () => {
+    const q = m.makeSurfaceQueries('2026-12-04', '2026-12-10');
+    for (const text of Object.values(q)) { assert.match(text, /^SELECT /); assert.match(text, /BETWEEN '2026-12-04' AND '2026-12-10'/); }
+    assert.throws(() => m.makeSurfaceQueries("2026-12-04' OR 1=1", '2026-12-10'));
+  });
+
   for (const [name, fn] of queue) {
     try { await fn(); count += 1; } catch (error) { console.error(`FAIL: ${name}\n${error.message}`); process.exitCode = 1; }
   }

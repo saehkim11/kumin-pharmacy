@@ -2,7 +2,7 @@
 // 구글에는 읽기 조회만 한다(광고 생성·수정 없음). 로그인 대신 비밀 문구(x-cron-secret)로 확인한다(네이버 자동 저장과 같은 방식).
 // 비밀 문구 확인은 DB 함수 public.ad_cron_secret_ok, 저장은 DB 함수 public.ad_cron_upsert_google(둘 다 서비스 역할 전용)만 쓴다.
 // 구글 키는 ad-sync-google 과 같은 Secrets를 쓴다: GOOGLE_ADS_CLIENT_ID, GOOGLE_ADS_CLIENT_SECRET, GOOGLE_ADS_REFRESH_TOKEN, GOOGLE_ADS_CUSTOMER_ID(선택: GOOGLE_ADS_LOGIN_CUSTOMER_ID)
-import { SYNC_DAYS, TEXT_SYNC_DAYS, addDays, buildAssetRows, buildConversionRows, buildDailyRows, buildTermRows, kstNow, makeCronQueries, makeTextQueries, slotOf } from './mapping.mjs';
+import { SYNC_DAYS, TEXT_SYNC_DAYS, addDays, buildAssetRows, buildConversionRows, buildDailyRows, buildSurfaceConversionRows, buildSurfaceRows, buildTermRows, kstNow, makeCronQueries, makeSurfaceQueries, makeTextQueries, slotOf } from './mapping.mjs';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -72,5 +72,17 @@ Deno.serve(async (req) => {
     const savedText = await fetch(`${url}/rest/v1/rpc/ad_cron_upsert_google_text`, { method: 'POST', headers: db, body: JSON.stringify({ p_terms: terms, p_assets: assetRows }) });
     if (!savedText.ok) textMessage = '검색어·문구를 저장하지 못했어요.'; else textSaved = Number(await savedText.json()) || 0;
   } catch { textMessage = '검색어·문구를 읽지 못해 저장하지 않았어요.'; }
-  return json({ saved: savedCount, daily: daily.length, conversions: conversions.length, textSaved, textMessage, slot: snapshot.slot, from, to });
+
+  // 6) 광고가 나간 곳(유튜브·검색·지도)·기기별 성과(최근 7일, 최신 값으로 덮어씀). 여기서 실패해도 위의 저장은 그대로 두고 알린다.
+  let surfaceSaved = 0, surfaceMessage = '';
+  try {
+    const sFrom = addDays(to, -(TEXT_SYNC_DAYS - 1));
+    const sq = makeSurfaceQueries(sFrom, to);
+    const [surfaceBatches, surfaceConversionBatches] = await Promise.all([run(sq.surface), run(sq.surfaceConversions)]);
+    const surface = buildSurfaceRows({ surfaceBatches, from: sFrom, to, syncedAt: snapshot.at });
+    const surfaceConversions = buildSurfaceConversionRows({ conversionBatches: surfaceConversionBatches, from: sFrom, to, syncedAt: snapshot.at });
+    const savedSurface = await fetch(`${url}/rest/v1/rpc/ad_cron_upsert_google_surface`, { method: 'POST', headers: db, body: JSON.stringify({ p_surface: surface, p_conversions: surfaceConversions }) });
+    if (!savedSurface.ok) surfaceMessage = '나간 곳별 성과를 저장하지 못했어요.'; else surfaceSaved = Number(await savedSurface.json()) || 0;
+  } catch { surfaceMessage = '나간 곳별 성과를 읽지 못해 저장하지 않았어요.'; }
+  return json({ saved: savedCount, daily: daily.length, conversions: conversions.length, textSaved, textMessage, surfaceSaved, surfaceMessage, slot: snapshot.slot, from, to });
 });

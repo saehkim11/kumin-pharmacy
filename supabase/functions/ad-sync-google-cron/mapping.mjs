@@ -137,3 +137,46 @@ export function buildAssetRows({ assetBatches, from, to, syncedAt }) {
   }
   return [...sums.values()].map((s) => ({ perf_date: s.date, campaign_id: s.campaign, asset_group_id: s.group, field_type: s.field, asset_text: s.text, ...toRow(s.m), synced_at: syncedAt }));
 }
+
+// ---------- 광고가 나간 곳(유튜브·검색·지도 등)·기기별 성과 ----------
+// 클릭이 어디서 오고 어디서 전화·길찾기로 이어지는지가 광고 개선의 가장 큰 근거라 날짜별로 남긴다. 같은 날짜·키는 최신 값으로 덮어쓴다.
+export function makeSurfaceQueries(from, to) {
+  dateRange(from, to);
+  const when = `segments.date BETWEEN '${from}' AND '${to}'`;
+  return {
+    surface: `SELECT campaign.id, segments.date, segments.ad_network_type, segments.device, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE ${when}`,
+    surfaceConversions: `SELECT campaign.id, segments.date, segments.ad_network_type, segments.conversion_action_name, metrics.conversions, metrics.all_conversions FROM campaign WHERE ${when}`
+  };
+}
+const label = (value, max = 40) => { const text = String(value || '').trim(); return text && text.length <= max ? text : ''; };
+
+export function buildSurfaceRows({ surfaceBatches, from, to, syncedAt }) {
+  const dates = dateRange(from, to);
+  const sums = new Map();
+  for (const r of results(surfaceBatches)) {
+    const date = r.segments?.date, network = label(r.segments?.adNetworkType), device = label(r.segments?.device);
+    if (!dates.includes(date) || !network || !device) continue;
+    const id = idOf(r.campaign?.id), m = metricsOf(r), key = `${date}|${id}|${network}|${device}`;
+    const s = sums.get(key) || { date, id, network, device, m: { impressions: 0, clicks: 0, cost_micros: 0, conversions: 0 } };
+    for (const k of Object.keys(s.m)) s.m[k] += m[k];
+    sums.set(key, s);
+  }
+  return [...sums.values()].filter((s) => s.m.impressions || s.m.clicks || s.m.cost_micros || s.m.conversions)
+    .map((s) => ({ perf_date: s.date, campaign_id: s.id, network: s.network, device: s.device, ...toRow(s.m), synced_at: syncedAt }));
+}
+
+// 어디서 어떤 전환(전화·길찾기)이 났는지. 0건인 줄은 저장하지 않는다.
+export function buildSurfaceConversionRows({ conversionBatches, from, to, syncedAt }) {
+  const dates = dateRange(from, to);
+  const sums = new Map();
+  for (const r of results(conversionBatches)) {
+    const date = r.segments?.date, network = label(r.segments?.adNetworkType), name = label(r.segments?.conversionActionName, 100);
+    if (!dates.includes(date) || !network || !name) continue;
+    const id = idOf(r.campaign?.id), key = `${date}|${id}|${network}|${name}`;
+    const s = sums.get(key) || { date, id, network, name, conversions: 0, all: 0 };
+    s.conversions += amount(r.metrics?.conversions); s.all += amount(r.metrics?.allConversions);
+    sums.set(key, s);
+  }
+  return [...sums.values()].filter((s) => s.conversions || s.all)
+    .map((s) => ({ perf_date: s.date, campaign_id: s.id, network: s.network, action_name: s.name, conversions: round2(s.conversions), all_conversions: round2(s.all), synced_at: syncedAt }));
+}
