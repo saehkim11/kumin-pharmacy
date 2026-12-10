@@ -1,31 +1,67 @@
-# 구글 광고 연동 인수인계
+# 동물병원 ERP sales 인수인계 (Codex → Claude)
 
-## 작업 위치와 범위
+작성: 2026-12-10 · 작업 폴더 `E:\kumin-pharmacy-worktrees\erp-sales` · 브랜치 `feature/erp-sales` (HEAD `6b8d275`, main 반영분까지 커밋됨)
+이 파일은 옛 구글 광고 인수인계(`handoff.md`, 내용은 이미 배포됨)를 사용자 승인으로 **덮어쓴** 것이다(윈도우는 대소문자를 구분하지 않아 같은 파일).
 
-- 작업 폴더: `E:\kumin-pharmacy-worktrees\erp-sales`, 브랜치: `feature/erp-sales`.
-- 기존 광고 효율 화면의 매체 선택에 구글을 추가했다. 연결 전에는 숫자 대신 상태를 표시하며, 연결 후 캠페인·일자별 노출, 클릭, 광고비, 클릭률, 전환과 계정 통화·시간대를 표시한다.
-- `supabase/functions/ad-sync-google/`는 관리자 인증 후 Google Ads API v26을 조회한다. 광고 생성·수정 및 DB 쓰기는 구현하지 않았다. OAuth 권한 범위 자체는 광고 관리 권한을 포함하므로 비밀값 관리에 유의한다.
-- Google OAuth 데스크톱 인증 도구와 설정 안내는 `tools/google-ads-authorize.js`, `docs/google-ads-setup.md`에 있다.
+## 1. 지금 하던 일
+ERP **광고 효율** 화면에 **"다음 광고 검토"** 기능을 추가하는 중이었다.
+네이버·당근·구글 세 채널의 근거 조회 → 가설 → A/B 실험안 작성 → 결과 기록 → 다음 후보를 한 흐름에서 보는 관리자 화면.
+- 설계서(승인됨): `docs/ads-experiment-design.md`, 설계 프롬프트: `docs/ads-experiment-design-prompt.md`
+- 첫 버전 저장 방식: DB 변경 없이 **관리자가 JSON 기록 파일**을 열고 → 추가 → 새 파일로 내려받기. 기록·내보내기는 광고 상태를 바꾸지 않는다.
+- 사용자 결정(2026-12-10): PMax(Campaign #1)는 넓은 지역 유지, 새 구글 검색 캠페인은 강동구만, **비교는 강동구끼리**(PMax 강동구 분리 불가 항목은 "비교 불가"), 구글 전체 비용·문의 전후 비교는 별도. 구현은 "Sol Medium" 단계로 넘어간 상태였다.
+- Codex 마지막 상태(20:45): 관리자 화면에서 근거 선택 → 실험안 작성 → 기록 파일 저장·재열기까지 확인함. 검수에서 **"조기 점검을 저장하면 14일 검토가 건너뛰어질 수 있는 문제"** 를 찾아 **수정 중이었다**(수정 완료 여부 미확인).
 
-## 현재까지 확인
+## 2. 작업 트리 상태 (커밋 안 됨)
+수정 8개(+675/-42): `ad-api.js`(+52) `ad-core.js`(+140) `ad-view.js`(+413) `app.js` `index.html` `styles.css` `supabase/functions/ad-sync-google/mapping.mjs` `tools/naver-keywords.js`
+미추적: `docs/ads-experiment-design*.md`, `docs/kakao-map-setup.md`, `tools/check-kakao-{moment,place}.cjs`, `docs/superpowers/specs/2026-12-01-ad-change-log-design.md`
+- **`docs/superpowers/specs/2026-12-01-ad-change-log-design.md`는 기존의 별도 미추적 작업이라 커밋에 넣지 않는다.**
+- `git stash@{0}`("codex-preserve-main-before-profit-analysis")은 다른 작업 것. 건드리지 않는다.
+- 이 PC에서 git이 "dubious ownership"을 낸다. 영구 설정을 바꾸지 말고 `git -c safe.directory=E:/kumin-pharmacy-worktrees/erp-sales ...` 로 쓴다.
 
-- Google Cloud 프로젝트 `smartstoredomae`는 Explorer 접근이 승인되었다.
-- 데스크톱 OAuth 클라이언트 생성 및 광고 계정 소유자의 권한 동의가 완료되었다.
-- 이 컴퓨터의 Git 제외 파일 `.env.google-ads-input.local`, `.env.google-ads-secrets.local`에 인증 설정이 있다. 내용은 출력·커밋·채팅 전송하지 않는다. 고객 ID도 비밀 파일에서 확인할 수 있다.
-- Google Ads 실제 계정에 대한 OAuth 토큰 갱신 및 계정 조회가 성공했고 통화는 KRW였다. 2026-11-07~2026-12-06 캠페인 실적 읽기 요청도 성공했으나 결과는 0행이었다. 실적 집계 지연 또는 해당 기간 기록 부재일 수 있다.
-- 서버 함수는 아직 Supabase에 배포하지 않았으며 ERP에서 실제 실적을 볼 수 있는 상태가 아니다. 이 컴퓨터에서 Supabase CLI 및 연결된 프로젝트 설정은 확인되지 않았다.
+## 3. 검증 상태 (2026-12-10 20:50 확인)
+| 검사 | 결과 |
+|---|---|
+| `node --check app.js` / `ad-view.js` | 통과 |
+| `tests/ad-api.test.cjs` | 6개 통과 |
+| `tests/ad-google.test.cjs` | 통과 |
+| `tests/ad-core.test.cjs` | **55 통과, 2 실패** (`googleNetworkView…conversion…` 기대 "길찾기" 0 vs 실제 "구글 자체 경로 요청" null / `googleDetailView 검색 캠페인 검색어와 자동 최적화 검색어를 합친다` 합계 값 불일치) |
+| `tests/ad-google-ui.test.cjs` | **실패** (`richChecks`, 문구 `길찾기"만 전환으로 세고` 없음. 화면 문구가 바뀐 것으로 보임) |
+| 새 기능(실험 기록·조회)용 테스트 | **없음** (tests에 신규 파일 없음) |
+| 전체 `npm run qa:ci`, Playwright 화면 시험 | 이번 인수 시점에는 미실행 |
+→ 실패 2건이 "테스트가 옛 동작 기준"인지 "코드 회귀"인지 아직 구분하지 못했다. 원인 확인이 첫 작업.
 
-## 이어서 할 일
+## 4. 이번 세션에서 일어난 실제 광고 변경 (ERP 기록 누락)
+- 2026-12-10 20:34 구글 `Campaign #1`(PMax) 일예산 → 1,000원(사용자가 직접 변경), `구민동물병원 | 강동구 검색 테스트`(표준 검색) 활성화(일예산 1,000원, 심사 중). 합계 일예산 설정 2,000원.
+- `ad_change_log` 마지막 행은 id 10(12/8). **위 두 건이 기록되어 있지 않다.** 규칙상 광고 설정 변경은 ERP `ad_change_log`에 남긴다(insert `id = max(id)+1`, `kind`, `memo` 약 60자). 사용자 확인 후 기록할 것.
+- 같은 날 구글 광고 노출 현황: 12/6~12/10 클릭 62회, 광고비 6,268원, 전환 2건(전화/길찾기 구분 안 함).
 
-1. 사용자가 접근 가능한 Supabase 프로젝트와 ERP에서 사용하는 프로젝트가 일치하는지 확인한다. `config.js` 등 연결 값과 자격증명은 로그·답변에 출력하지 않는다.
-2. Supabase CLI와 로그인·프로젝트 연결을 준비하고, `docs/google-ads-setup.md`에 따라 로컬 비밀 파일을 Supabase Secrets로 등록한 뒤 `ad-sync-google` 함수를 배포한다. 사용자 인증을 직접 처리하지 않으며 필요한 로그인·동의는 사용자에게 맡긴다.
-3. 관리자 로그인으로 구글 탭의 실제 데이터 조회를 확인하고 staff·미로그인 호출이 거부되는지 검증한다. 기간·통화·비용 단위 및 오류·빈 결과를 확인한다. 실제 광고 수정이나 데이터 삭제는 하지 않는다.
-4. OAuth 동의 화면이 테스트 상태면 갱신 토큰의 유효기간 제한이 있을 수 있으므로 게시 상태와 권한을 확인한다. 서버 배포 후 로컬 비밀 파일의 보관은 사용자와 조직 정책에 따른다.
-5. main 반영이나 push는 별도 요청이 없는 한 하지 않는다.
+## 5. 지킬 규칙 (AGENTS.md·사용자)
+- 사용자는 장년층 직원. 보고는 쉬운 한국어, 4부분(변경 / 확인한 흐름·화면 크기 / 테스트·발견·수정 / 남은 확인).
+- DB 스키마·RLS·인증 변경 금지, 새 라이브러리 금지, `config.js`·`.env*`·`test-accounts.local.json` 값 출력·커밋 금지.
+- 삭제·대량 데이터 변경·SQL 실행·**Git push는 사용자가 명시적으로 요청할 때만**. `tests/run-ad-efficiency.js`는 실DB 시험데이터를 삭제하므로 실행 금지.
+- 루비의원 구글 계정에는 광고 금지. 광고 실제 설정 변경은 사용자 승인 후에만(이 기능은 광고 상태를 바꾸지 않아야 한다).
+- 로컬 미리보기: `node tools/local-erp-server.js 4191` (4190은 일부 브라우저에서 막힘). 화면 확인은 390/768/1440px.
 
-## 검증과 주의사항
+## 6. 작업 계획 (1~5·6·7 완료, 아래 진행 기록 참고)
+1. **현황 고정**: 작업 트리 diff를 읽고 Codex의 수정 중이던 "조기 점검 → 14일 검토 건너뜀" 버그가 고쳐졌는지 확인. 실패 테스트 3건 원인 분류.
+2. **실패 테스트 정리**: 코드 회귀면 코드를, 옛 기대값이면 테스트를 갱신. `qa:unit` 전체 통과 확인.
+3. **새 기능 테스트 추가(TDD)**: 실험 기록 JSON 읽기·검증·추가·내보내기(revision/parentDigest), 14일 검토 일정 계산(조기 점검이 첫 검토를 건너뛰지 않음), 합계 중복 방지(네이버 "기타"+세부 지역), 시각이 다른 데이터의 증감률 숨김.
+4. **화면 시험**: Playwright 저수준 API로 관리자 로그인 → 광고 효율 → 다음 광고 검토 → 근거 선택·실험안·저장·재열기. staff 계정에는 안 보이는지. 390/768/1440px 가로 넘침 확인.
+5. **전체 점검**: `npm run qa:static` + `qa:unit` + 가능하면 `qa:smoke`. 실패는 숨기지 않고 보고.
+6. **ERP 변경 기록 보완**(사용자 확인 후): 12/10 구글 예산 변경·검색 캠페인 활성화를 `ad_change_log`에 기록.
+7. **커밋**: 위 기능만 골라서 커밋(위 미추적 spec 파일 제외). push·PR·배포는 사용자 요청 시에만.
+8. 각 단계 후 이 파일의 "진행 기록"을 갱신.
 
-- `npm run qa:ci`, `node tests/google-ads-authorize.test.cjs`, `node tests/ad-google-ui.test.cjs` 통과. 모의 화면은 1440·768·390px에서 확인했다. Google Ads 실계정 서버 함수·관리자 로그인 화면은 아직 실검증하지 않았다.
-- `tests/run-ad-efficiency.js`는 실제 DB의 시험 데이터를 삭제하므로 사용자 요청 없이 실행하지 않는다.
-- `docs/superpowers/specs/2026-12-01-ad-change-log-design.md`는 기존의 별도 미추적 작업이며 이번 커밋에 포함하지 않는다.
-- 로컬 미리보기는 `node tools/local-erp-server.js 4191`로 실행할 수 있다. 4190은 일부 브라우저에서 차단될 수 있다.
+## 7. 진행 기록
+- 2026-12-10 인수: 코드·git·Codex 세션 로그를 확인하고 이 문서를 작성. 사용자 승인 후 진행.
+- 2026-12-10 1~2단계 완료: "14일 검토 건너뜀" 문제는 `validateJournal`의 `scheduledFor < nextReview` 거부로 이미 막혀 있음을 확인(결과 입력은 예정일 이후에만 가능). 실패 테스트 3건은 Codex가 의도적으로 바꾼 동작(전환 이름 "길찾기 (소개 페이지 지도 보기 클릭)"/"구글 자체 경로 요청", 검색어는 한 보고서만 사용, 안내 문구)에 대한 옛 기대값이라 테스트를 갱신함(코드 회귀 아님).
+- 3단계 완료: `tests/ad-journal.test.cjs` 13개 신설(기록 검증·digest·가져오기 판정·검토일 계산·조기 점검 거부·비교 가능 조건). 조기 점검 거부 규칙을 일부러 끄면 실패함을 확인. `qa:unit`에 ad-core·ad-journal 추가.
+- 4단계 완료: `tests/ad-review-ui.test.cjs` 신설(1440·768·390px): 카드 열기 → 파일 열기 → 후보 → 실제 시작일 → 내려받기(revision 2, parentDigest) → 다시 열기 → 잘못된 파일 거부 → 로그아웃 시 지움. 직원 계정 메뉴 숨김은 기존 관리자 전용 로그인 분기를 신뢰했고 실제 직원 로그인으로는 시험하지 않음.
+- 5단계 완료: qa:static 통과, qa:unit 전체 통과, ad-naver-detail 6·ad-sync 10·ad-local-server 8 통과, ad-google-ui 통과, qa:smoke 2개 통과.
+
+- 2026-12-10 커밋 e179028(기능·테스트). 사용자 승인 후 추가 처리: ① 옛 handoff 덮어쓰기(이 파일 커밋) ② `ad_change_log` id 11(구글 PMax 일예산 1,000원), id 12(구글 강동구 검색 캠페인 켬) 기록 ③ Supabase 함수 `ad-sync-google` **v21 배포**(verify_jwt true 유지, campaign.id 추가·지표 null 처리). 배포 후 로그인 없이 호출하면 401(차단) 확인. 관리자 로그인으로 실제 데이터 조회는 아직 확인 못함. ④ 직원 계정 확인은 사용자 결정으로 보류(필요할 때 시험).
+- 남은 일: 관리자 화면 구글 탭에서 실제 조회 확인(사용자 로그인 필요), 기능 push/PR/배포는 요청 시에만. 미커밋: docs/ads-experiment-design-prompt.md, docs/kakao-map-setup.md, tools/check-kakao-*.cjs, docs/superpowers/specs/2026-12-01-ad-change-log-design.md(의도적으로 제외).
+
+## 8. 참고: Codex 로그 위치
+- 메인 스레드: `C:\Users\USER\.codex\sessions\2026\11\15\rollout-2026-11-15T22-09-47-01a1df54-0447-7120-9bdd-37d7cb82e68f.jsonl` (26MB, 12/10 20:46까지 이어짐)
+- 오늘 같은 날 다른 폴더(content-dashboard) 세션들이 있으나 erp-sales 코드 수정과는 무관해 보임(확인: 수정 파일 시각이 메인 스레드 종료 시각과 일치).
