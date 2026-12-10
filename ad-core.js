@@ -338,9 +338,10 @@
     return { groups: list, comparable: list.length >= 2, target };
   }
 
-  const GOOGLE_FIELDS = { HEADLINE: '제목', LONG_HEADLINE: '긴 제목', DESCRIPTION: '설명', BUSINESS_NAME: '업체 이름', MARKETING_IMAGE: '가로 이미지', SQUARE_MARKETING_IMAGE: '정사각형 이미지', PORTRAIT_MARKETING_IMAGE: '세로 이미지', LOGO: '로고', LANDSCAPE_LOGO: '가로 로고', YOUTUBE_VIDEO: '영상', CALL_TO_ACTION_SELECTION: '행동 버튼', MARKETING_IMAGE_PORTRAIT: '세로 이미지' };
+  const GOOGLE_FIELDS = { HEADLINE: '제목', LONG_HEADLINE: '긴 제목', DESCRIPTION: '설명', BUSINESS_NAME: '업체 이름', MARKETING_IMAGE: '가로 이미지', SQUARE_MARKETING_IMAGE: '정사각형 이미지', PORTRAIT_MARKETING_IMAGE: '세로 이미지', LOGO: '로고', LANDSCAPE_LOGO: '가로 로고', YOUTUBE_VIDEO: '영상', CALL_TO_ACTION_SELECTION: '행동 버튼', MARKETING_IMAGE_PORTRAIT: '세로 이미지', TALL_PORTRAIT_MARKETING_IMAGE: '세로 이미지', CALL_TO_ACTION: '행동 버튼' };
   const GOOGLE_ASSET_STATUS = { ENABLED: '사용 중', PAUSED: '일시중지', REMOVED: '삭제됨' };
-  const googleFieldName = (field) => GOOGLE_FIELDS[field] || '기타';
+  // 조합 목록은 HEADLINE_1·DESCRIPTION_2처럼 번호가 붙어 오므로 번호를 떼고 찾는다.
+  const googleFieldName = (field) => GOOGLE_FIELDS[field] || GOOGLE_FIELDS[String(field || '').replace(/_\d+$/, '')] || '기타';
   // 소재: 글자는 조회한 목록에서, 숫자는 실적 조회에서 합친다. 노출 많은 순(같으면 클릭, 종류 순서).
   function googleAssetView(detail) {
     const texts = Array.isArray(detail?.assetTexts) ? detail.assetTexts : [];
@@ -565,7 +566,7 @@
       const title = hits.length === 1 ? `목표 달성 ${googleConvText(nc.totalConversions)}건은 모두 ${lead.short}에서 나왔어요.` : `목표 달성은 ${hits.slice(0, 3).map((i) => `${i.short} ${googleConvText(i.conversions)}건`).join(', ')}이에요.`;
       const evidence = `${lead.short} 클릭 ${int(lead.clicks)}회 중 ${googleConvText(lead.conversions)}건${actionText(lead)}, 클릭 대비 ${(lead.rate * 100).toFixed(1)}%, 한 건당 광고비 ${money(lead.perConvMicros)}.`;
       const few = nc.totalConversions < GOOGLE_LOW_CONVERSIONS;
-      add('netconv', 'info', 7.5, title, evidence, few ? '건수가 적어요. 곳마다 몇 건씩 더 쌓이면 어디에 광고비를 쓸지 판단할 수 있어요.' : '전환이 많이 난 곳에 광고가 계속 나가는지 지켜보세요.');
+      add('netconv', 'info', 7.5, title, evidence, few ? '건수가 적어요. 곳마다 몇 건씩 더 쌓이면 어디에 광고비를 쓸지 판단할 수 있어요.' : '목표 달성이 많이 난 곳에 광고가 계속 나가는지 지켜보세요.');
     }
 
     // 3. 캠페인 상태·예산
@@ -651,7 +652,8 @@
     if (view.searchTerms.length) words = `검색어 ${view.searchTerms.length.toLocaleString('ko-KR')}개 중 클릭이 난 말은 ${hit.toLocaleString('ko-KR')}개예요.`;
     else { const texts = googleAssetView(detail).items.filter((i) => i.text).length; if (texts) words = `광고 문구 ${texts.toLocaleString('ko-KR')}개를 쓰고 있어요.`; }
     const conversion = t.conversions > 0 ? `목표 달성 ${googleConvText(t.conversions)}건, 한 건당 광고비 ${money(t.costMicros / t.conversions)}.` : t.clicks > 0 ? '목표 달성은 아직 0건이에요.' : empty;
-    const n = view.campaigns.length;
+    // 아직 노출이 없는 새 캠페인도 개수에 센다(실적 줄이 없어도 상태 목록에는 있다).
+    const n = Math.max(view.campaigns.length, googleCampaignView(detail).campaigns.length);
     const campaign = n ? `캠페인 ${n.toLocaleString('ko-KR')}개, 광고비 합계 ${money(t.costMicros)}.` : empty;
     return { where, words, conversion, campaign };
   }

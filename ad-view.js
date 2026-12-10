@@ -9,7 +9,7 @@
     loaded: false, loading: false, loadError: false,
     real: { ads: [], sales: [], experiments: [], daangn: [], changes: [] },
     filters: { period: '30d', from: '', to: '', platform: 'naver' },
-    regionSort: 'clicks', regionTrend: 'impressions', abStart: '', daangn: { period: '30d', sort: 'impressions', all: false }, naver: { connected: false, period: '7d', loading: false, result: null, request: 0 }, google: { key: '', request: 0, loading: false, result: null }, started: false
+    regionSort: 'clicks', regionTrend: 'impressions', abStart: '', daangn: { sort: 'impressions', all: false }, naver: { connected: false, key: '', loading: false, result: null, request: 0 }, google: { key: '', request: 0, loading: false, result: null }, started: false
   };
   const data = () => state.real;
   // 지금 하고 있는 문구 비교. ads는 [기존 광고, 새 광고] 순서이고 id는 당근 광고 번호다. 테스트가 바뀌면 여기만 고친다.
@@ -94,7 +94,7 @@
   function renderFilters() {
     const f = state.filters;
     makeChips($('#adFilterPeriod'), PERIODS.map(([value, label]) => ({ value, label })), (v) => f.period === v, (v) => { f.period = v; $('#adCustom').hidden = v !== 'custom'; renderAll(); });
-    makeChips($('#adFilterPlatform'), [{ value: 'naver', label: '네이버 검색광고' }, { value: 'daangn', label: '당근' }, { value: 'google', label: '구글' }], (v) => f.platform === v, (v) => { f.platform = v; renderAll(); });
+    makeChips($('#adFilterPlatform'), [{ value: 'naver', label: '네이버' }, { value: 'daangn', label: '당근' }, { value: 'google', label: '구글' }], (v) => f.platform === v, (v) => { f.platform = v; renderAll(); });
     $('#adCustom').hidden = f.period !== 'custom';
   }
 
@@ -107,8 +107,10 @@
       const retry = el('button', 'msg-choice', '다시 불러오기'); retry.type = 'button'; retry.addEventListener('click', reload); children.push(retry);
     } else if (!state.loaded) {
       children.push(el('p', 'ad-mode-text', '광고 데이터를 불러오는 중이에요…'));
-    } else if (!state.real.ads.length) {
-      children.push(el('p', 'ad-mode-text', '아직 입력된 광고 데이터가 없어요. 아래 "광고 데이터 가져오기"에서 가져오거나 담당자에게 요청해 주세요.'));
+    } else if (state.filters.platform === 'naver' && !state.real.ads.some((row) => row.platform === 'naver')) {
+      children.push(el('p', 'ad-mode-text', '네이버 광고 숫자가 아직 저장되어 있지 않아요. 맨 아래 "광고 데이터 가져오기"의 버튼을 누르면 여기에 나와요.'));
+    } else if (state.filters.platform === 'daangn' && !state.real.ads.some((row) => row.platform === 'daangn')) {
+      children.push(el('p', 'ad-mode-text', '당근 광고 숫자는 매일 아침 자동으로 저장돼요. 아직 저장된 값이 없어요. 광고가 나가기 시작하면 다음 날부터 여기에 나와요.'));
     }
     box.hidden = !children.length;
     box.replaceChildren(...children);
@@ -153,11 +155,11 @@
 
   // ---------- 문구 비교 ----------
   // 숫자만 보여 주고 어느 쪽이 나은지는 사용자가 판단한다.
-  function abCard(ad) {
+  function abCard(ad, days) {
     const card = el('article', 'ad-ab-card');
     const head = el('p', 'ad-ab-title'); head.append(el('span', 'ad-ab-label', `${ad.label}안`), el('span', '', ad.title));
     const numbers = el('dl', 'ad-ab-numbers');
-    [['노출', `${fmtInt(ad.impressions)}회`], ['클릭', `${fmtInt(ad.clicks)}회`], ['클릭률', fmtPct(ad.ctr)], ['광고비', fmtWon(ad.spend)]].forEach(([name, value]) => {
+    [...(days ? [['하루 노출', `${Math.round((ad.impressions / days) * 10) / 10}회`]] : []), ['노출', `${fmtInt(ad.impressions)}회`], ['클릭', `${fmtInt(ad.clicks)}회`], ['클릭률', fmtPct(ad.ctr)], ['클릭당 비용', ad.clicks ? fmtWon(ad.spend / ad.clicks) : '—'], ['광고비', fmtWon(ad.spend)]].forEach(([name, value]) => {
       const box = el('div'); box.append(el('dt', '', name), el('dd', '', value)); numbers.append(box);
     });
     const done = ad.impressions >= AB_TEST.target;
@@ -176,7 +178,7 @@
     $('#adAbPeriod').textContent = !result.start
       ? '새 광고(B안)가 처음 노출된 다음 날부터 세요. 아직 노출 기록이 없어요.'
       : result.days ? `${fmtDate(result.start)} ~ ${fmtDate(result.through)} · ${result.days}일째` : `${fmtDate(result.start)}부터 세요. 아직 저장된 기록이 없어요.`;
-    $('#adAb').replaceChildren(...result.ads.map(abCard));
+    $('#adAb').replaceChildren(...result.ads.map((ad) => abCard(ad, result.days)));
     $('#adAbStart').value = result.start || '';
     $('#adAbAuto').hidden = !state.abStart;
     $('#adAbWeeksWrap').hidden = !result.weeks.length;
@@ -244,8 +246,8 @@
     }
     const periods = Ad.abPeriods(data().ads, AB_TEST, changes, state.abStart, getLocalDate());
     status.hidden = periods.length > 0;
-    status.textContent = '비교할 날이 저장되면 구간별 결과가 보여요. 기록은 지금도 넣을 수 있어요.';
-    $('#adLogPeriods').replaceChildren(...periods.map(periodCard));
+    status.textContent = '문구를 바꾼 날을 기록해 두면, 바꾼 날을 기준으로 앞뒤 결과를 나눠 보여 드려요.';
+    $('#adLogPeriods').replaceChildren(...(periods.length > 1 ? periods.map(periodCard) : []));
     $('#adLogList').replaceChildren(...(changes.length ? [...changes].reverse().map(changeRow) : [el('p', 'empty-message', '아직 기록이 없어요.')]));
   }
   function initLogForm() {
@@ -275,15 +277,25 @@
   }
 
   // ---------- 네이버 자세히 보기(저장하지 않고 바로 조회) ----------
-  async function loadNaverDetail() {
+  // 위의 공통 기간을 그대로 쓴다. 서버가 한 번에 62일까지만 받아 주므로 그보다 길면 조회하지 않고 안내한다.
+  const NAVER_MAX_DAYS = 62;
+  async function loadNaverDetail(force) {
     const n = state.naver;
-    if (!n.connected) return;
+    if (!n.connected || state.filters.platform !== 'naver') return;
+    const f = state.filters;
+    const range = Ad.resolveRange(f.period, getLocalDate(), { from: f.from, to: f.to });
+    if (!range) { n.request += 1; n.key = ''; n.loading = false; n.result = { detail: null, message: '기간을 확인해 주세요.' }; renderNaverDetail(); return; }
+    const key = `${range.from}:${range.to}`;
+    if (!force && n.key === key && (n.loading || n.result)) { renderNaverDetail(); return; }
+    n.key = key;
     const request = (n.request += 1);
-    const days = { today: 1, '7d': 7, '30d': 30 }[n.period];
-    n.loading = true; renderNaverDetail();
+    if (Ad.daysBetween(range.from, range.to) + 1 > NAVER_MAX_DAYS) {
+      n.loading = false; n.result = { detail: null, message: `네이버 자세히 보기는 ${NAVER_MAX_DAYS}일까지만 볼 수 있어요. 기간을 줄여 주세요.` }; renderNaverDetail(); return;
+    }
+    n.loading = true; n.result = null; renderNaverDetail();
     let result;
-    try { result = await window.AdApi.fetchNaverDetail(Ad.naverRange(days, getLocalDate()), invokeFunction); }
-    catch { result = { detail: null, message: '네이버에서 불러오지 못했어요. 기간 버튼을 다시 눌러 주세요.' }; }
+    try { result = await window.AdApi.fetchNaverDetail(range, invokeFunction); }
+    catch { result = { detail: null, message: '네이버에서 불러오지 못했어요. 위의 기간을 다시 눌러 주세요.' }; }
     if (request !== n.request) return; // 그 사이에 다른 기간을 눌렀다
     n.loading = false; n.result = result; renderNaverDetail();
   }
@@ -319,10 +331,8 @@
   function renderNaverDetail() {
     const n = state.naver;
     const section = $('#adNaverDetail');
-    section.hidden = !n.connected || state.filters.platform === 'daangn';
+    section.hidden = !n.connected || state.filters.platform !== 'naver';
     if (section.hidden) return;
-    const options = [{ value: 'today', label: '오늘' }, { value: '7d', label: '최근 7일' }, { value: '30d', label: '최근 30일' }];
-    makeChips($('#adNaverPeriod'), options, (v) => n.period === v, (v) => { n.period = v; loadNaverDetail(); });
     const summary = $('#adNaverSummary'); const body = $('#adNaverBody');
     if (n.loading || !n.result) { summary.textContent = '네이버에서 불러오는 중이에요…'; body.replaceChildren(); return; }
     if (!n.result.detail) { summary.textContent = n.result.message; body.replaceChildren(); return; }
@@ -353,7 +363,6 @@
     children.push(pair);
     if (view.weekdays.length) children.push(el('h4', 'ad-naver-title', '요일별 노출·클릭'), pairChart('adNaverWeek', '요일별', view.weekdays));
     body.replaceChildren(...children);
-    if (chart) chart.scrollLeft = chart.scrollWidth;
   }
 
   // ---------- 추이 막대그래프(라이브러리 없음) ----------
@@ -411,13 +420,12 @@
     const d = state.daangn;
     const section = $('#adDaangnDetail');
     const rows = data().daangn;
-    section.hidden = !rows.length || state.filters.platform === 'naver';
+    section.hidden = !rows.length || state.filters.platform !== 'daangn';
     if (section.hidden) return;
-    makeChips($('#adDaangnPeriod'), [{ value: '7d', label: '최근 7일' }, { value: '30d', label: '최근 30일' }], (v) => d.period === v, (v) => { d.period = v; d.all = false; renderDaangnDetail(); });
     makeChips($('#adDaangnSort'), DAANGN_SORTS, (v) => d.sort === v, (v) => { d.sort = v; d.all = false; renderDaangnDetail(); });
-    const to = Ad.addDays(getLocalDate(), -1);
-    const view = Ad.daangnDetailView(rows, { from: Ad.addDays(to, d.period === '7d' ? -6 : -29), to }, d.sort);
-    $('#adDaangnSummary').textContent = view.through ? `${fmtDate(view.through)}까지 저장된 값이에요.` : '이 기간에는 저장된 값이 없어요.';
+    const range = Ad.resolveRange(state.filters.period, getLocalDate(), { from: state.filters.from, to: state.filters.to });
+    const view = Ad.daangnDetailView(rows, range || { from: '9999-01-01', to: '9999-01-01' }, d.sort);
+    $('#adDaangnSummary').textContent = !range ? '기간을 확인해 주세요.' : view.through ? `${fmtDate(view.through)}까지 저장된 값이에요.` : '이 기간에는 저장된 값이 없어요.';
     const shown = d.all ? view.keywords : view.keywords.slice(0, KEYWORD_ROWS);
     renderTable($('#adKeywordTable'), ['검색어', '노출', '클릭', '클릭률', '광고비'],
       shown.map((k) => ({ cells: [k.label, fmtInt(k.impressions), fmtInt(k.clicks), fmtPct(k.ctr), fmtWon(k.spend)] })), '해당하는 검색어가 없어요.');
@@ -426,7 +434,9 @@
     more.textContent = d.all ? '접기' : `검색어 모두 보기 (${fmtInt(view.keywords.length)}개)`;
     const box = $('#adDaangnHourBox');
     if (!view.hours.length) { box.replaceChildren(); return; }
-    box.replaceChildren(el('h4', 'ad-naver-title', '시간대별 노출·클릭 (0~23시)'), pairChart('adDaangnHours', '시간대별', view.hours.map((h) => ({ ...h, label: String(h.hour) })), fmtInt));
+    const used = view.hours.map((h, i) => (h.impressions || h.clicks ? i : -1)).filter((i) => i >= 0);
+    const hours = used.length ? view.hours.slice(used[0], used[used.length - 1] + 1) : view.hours;
+    box.replaceChildren(el('h4', 'ad-naver-title', '시간대별 노출·클릭'), pairChart('adDaangnHours', '시간대별', hours.map((h) => ({ ...h, label: String(h.hour) })), fmtInt));
   }
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -503,10 +513,11 @@
     const wrap = el('div', 'ad-line-wrap');
     const chart = lineChart(days, (box.clientWidth || 640) - 2); // 소수점 폭에서 가로 스크롤 막대가 생기지 않게 조금 좁게
     wrap.append(chart.root);
-    const byRegion = regionTrend(ctx.cur, Ad.periodBuckets(ctx.cur, { from: ctx.range.from, to: end }));
-    box.replaceChildren(keys, wrap, chart.readout, el('p', 'ad-note', `${fmtDate(end)}까지예요(오늘은 빼요) · 두 선은 눈금이 달라요 · 날짜를 누르면 그날 값이 보여요.`), byRegion.box);
+    const noRegionInfo = state.filters.platform === 'naver' && ctx.cur.every((r) => (r.target_region || '기타') === '기타');
+    const byRegion = noRegionInfo ? null : regionTrend(ctx.cur, Ad.periodBuckets(ctx.cur, { from: ctx.range.from, to: end }));
+    box.replaceChildren(keys, wrap, chart.readout, el('p', 'ad-note', `${fmtDate(end)}까지예요(오늘은 빼요) · 두 선은 눈금이 달라요 · 날짜를 누르면 그날 값이 보여요.`), ...(byRegion ? [byRegion.box] : []));
     wrap.scrollLeft = wrap.scrollWidth;
-    byRegion.wrap.scrollLeft = byRegion.wrap.scrollWidth;
+    if (byRegion) byRegion.wrap.scrollLeft = byRegion.wrap.scrollWidth;
   }
 
   // ---------- 표 ----------
@@ -570,6 +581,10 @@
     const hasRevenue = groups.some((g) => g.directRevenue && (g.impressions || g.clicks || g.spend));
     renderRegionSort(hasRevenue);
     const { active, idle } = Ad.rankRegions(groups, state.regionSort);
+    const noRegionInfo = state.filters.platform === 'naver' && active.every((g) => g.key === '기타');
+    $('#adRegionBlock').hidden = noRegionInfo;
+    state.regionGroups = groups;
+    if (noRegionInfo) return;
     const hasActions = active.some((g) => g.inquiries || g.directions);
     const hasInc = active.some((g) => g.inc.state === 'ok');
     const columns = [
@@ -616,108 +631,6 @@
     const unique = []; lines.forEach((line) => { if (!unique.some((u) => u.text === line.text)) unique.push(line); });
     list.replaceChildren(...unique.slice(0, 12).map((line) => el('li', `ad-insight is-${line.type}`, line.text)));
     $('#adInsightsSection').hidden = !unique.length;
-  }
-
-  // ---------- 지역 실험 ----------
-  const METRICS = [['sales', '매출'], ['visits', '방문건수'], ['avg_ticket', '객단가'], ['ad_code_sales', '광고코드 매출']];
-  const STATUSES = [['planned', '계획'], ['running', '진행'], ['done', '종료']];
-  const unitOf = (metric) => (metric === 'visits' ? '건' : '원');
-  const fmtMetric = (metric, value) => (metric === 'visits' ? `${fmtInt(value)}건` : fmtWon(value));
-
-  async function patchExperiment(id, body) {
-    const response = await api(`ad_experiments?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(body) });
-    if (!response.ok) throw new Error('save');
-  }
-  function renderExperiments() {
-    const box = $('#adExperimentList');
-    const list = data().experiments;
-    if (!list.length) { box.replaceChildren(el('p', 'empty-message', '아직 만든 실험이 없어요. 아래에서 새 실험을 만들어 주세요.')); return; }
-    const today = getLocalDate();
-    box.replaceChildren(...list.map((e) => {
-      const card = el('article', 'ad-exp');
-      card.dataset.id = String(e.id);
-      const head = el('div', 'ad-exp-head');
-      head.append(el('strong', '', e.name), el('span', 'ad-badge is-normal', STATUSES.find(([v]) => v === e.status)?.[1] || e.status));
-      const meta = el('p', 'msg-hint', `${e.start_date} ~ ${e.end_date} · 광고 ${e.test_region} · 비교 ${e.control_region || '정하지 않음'} · ${e.platform ? Ad.platformLabel(e.platform) : '매체 전체'}${e.campaign_name ? ` · ${e.campaign_name}` : ''}${e.daily_budget ? ` · 하루 ${fmtWon(Number(e.daily_budget))}` : ''} · 비교 지표 ${Ad.METRIC_LABELS[e.metric]}`);
-      const result = Ad.experimentResult(e, data().sales, today);
-      const resultBox = el('div', `ad-exp-result${result.ok ? ' is-ok' : ' is-blocked'}`);
-      if (result.ok) {
-        resultBox.append(
-          el('p', '', `${e.test_region}: ${fmtMetric(e.metric, result.testBefore)} → ${fmtMetric(e.metric, result.testAfter)} · ${e.control_region}: ${fmtMetric(e.metric, result.controlBefore)} → ${fmtMetric(e.metric, result.controlAfter)} (시작 전 ${result.days}일 → 시작 후 ${result.days}일)`),
-          el('p', 'ad-exp-big', `추정 증분 ${fmtMetric(e.metric, result.incremental)}`)
-        );
-        if (['sales', 'ad_code_sales'].includes(e.metric)) {
-          const k = Ad.kpiIncremental([e], data().sales, data().ads, today);
-          resultBox.append(el('p', 'msg-hint', `실험 구간 광고비 ${fmtWon(k.spend)} · 증분 ROAS ${fmtRoas(k.roas)} (추정값이며 정확한 효과를 보장하지 않아요)`));
-        }
-      } else resultBox.append(el('p', '', `계산하지 않았어요: ${result.reason}`));
-      card.append(head, meta, resultBox);
-      {
-        const actions = el('div', 'msg-choices');
-        STATUSES.forEach(([value, label]) => {
-          const button = el('button', 'msg-choice', label); button.type = 'button'; button.setAttribute('aria-pressed', String(e.status === value));
-          button.addEventListener('click', async () => { try { await patchExperiment(e.id, { status: value }); await reload(); } catch { meta.textContent = '상태를 바꾸지 못했어요. 다시 눌러 주세요.'; } });
-          actions.append(button);
-        });
-        const memo = el('textarea', 'ad-exp-memo'); memo.rows = 2; memo.maxLength = 500; memo.value = e.result_memo || ''; memo.placeholder = '결과 메모'; memo.setAttribute('aria-label', '결과 메모');
-        const saveMemo = el('button', 'msg-choice', '메모 저장'); saveMemo.type = 'button';
-        saveMemo.addEventListener('click', async () => { try { await patchExperiment(e.id, { result_memo: memo.value.trim() || null }); saveMemo.textContent = '저장했어요'; } catch { saveMemo.textContent = '저장 못 했어요'; } });
-        const del = el('button', 'msg-choice ad-danger', '실험 지우기'); del.type = 'button';
-        const confirmBox = el('div', 'ad-confirm'); confirmBox.hidden = true;
-        confirmBox.append(el('p', '', '이 실험 기록을 지울까요? 광고 데이터와 매출은 지워지지 않아요.'));
-        const yes = el('button', 'msg-choice ad-danger', '지울게요'); yes.type = 'button';
-        const no = el('button', 'msg-choice', '그대로 둘게요'); no.type = 'button';
-        del.addEventListener('click', () => { confirmBox.hidden = false; });
-        no.addEventListener('click', () => { confirmBox.hidden = true; });
-        yes.addEventListener('click', async () => { const r = await api(`ad_experiments?id=eq.${e.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }); if (r.ok) await reload(); else meta.textContent = '지우지 못했어요.'; });
-        const confirmActions = el('div', 'msg-choices'); confirmActions.append(yes, no); confirmBox.append(confirmActions);
-        const memoRow = el('div', 'msg-choices'); memoRow.append(saveMemo);
-        card.append(actions, memo, memoRow, del, confirmBox);
-      }
-      return card;
-    }));
-  }
-
-  function initExperimentForm() {
-    const form = { test: '', control: '', platform: '', metric: 'sales', status: 'planned' };
-    const regionOptions = (withNone) => [...(withNone ? [{ value: '', label: '정하지 않음' }] : []), ...Ad.REGIONS.map((r) => ({ value: r, label: r }))];
-    makeChips($('#adExpTest'), regionOptions(false), (v) => form.test === v, (v) => { form.test = v; });
-    makeChips($('#adExpControl'), regionOptions(true), (v) => form.control === v, (v) => { form.control = v; });
-    makeChips($('#adExpPlatform'), [{ value: '', label: '전체' }, { value: 'naver', label: '네이버 검색광고' }, { value: 'daangn', label: '당근' }], (v) => form.platform === v, (v) => { form.platform = v; });
-    makeChips($('#adExpMetric'), METRICS.map(([value, label]) => ({ value, label })), (v) => form.metric === v, (v) => { form.metric = v; });
-    makeChips($('#adExpStatus'), STATUSES.map(([value, label]) => ({ value, label })), (v) => form.status === v, (v) => { form.status = v; });
-    $('#adExperimentForm').addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const warn = $('#adExpWarn'); warn.hidden = true;
-      const fail = (text) => { warn.textContent = text; warn.hidden = false; };
-      const name = $('#adExpName').value.trim(); const start = $('#adExpStart').value; const end = $('#adExpEnd').value;
-      if (!name) return fail('실험 이름을 써 주세요.');
-      if (!start || !end) return fail('시작일과 종료일을 골라 주세요.');
-      if (end < start) return fail('종료일이 시작일보다 빨라요.');
-      if (!form.test) return fail('광고하는 지역을 골라 주세요.');
-      if (form.control && form.control === form.test) return fail('광고하는 지역과 비교 지역이 같아요.');
-      const budgetText = $('#adExpBudget').value.replace(/,/g, '').trim();
-      if (budgetText && !/^\d+$/.test(budgetText)) return fail('하루 예산은 숫자로 써 주세요.');
-      const body = {
-        name, start_date: start, end_date: end, test_region: form.test, control_region: form.control || null, platform: form.platform || null,
-        campaign_name: $('#adExpCampaign').value.trim() || null, daily_budget: budgetText ? Number(budgetText) : null, metric: form.metric, status: form.status,
-        result_memo: $('#adExpMemo').value.trim() || null, created_by: currentUser?.id || null
-      };
-      const button = $('#adExpSave'); button.disabled = true;
-      try {
-        const response = await api('ad_experiments', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(body) });
-        if (!response.ok) return fail('저장하지 못했어요. 입력한 내용을 확인해 주세요.');
-        $('#adExperimentForm').reset(); form.test = ''; form.control = ''; form.platform = ''; form.metric = 'sales'; form.status = 'planned';
-        initExperimentChipsRefresh();
-        await reload();
-      } catch { fail('연결이 끊겼어요. 다시 눌러 주세요.'); } finally { button.disabled = false; }
-    });
-    function initExperimentChipsRefresh() {
-      ['#adExpTest', '#adExpControl', '#adExpPlatform', '#adExpMetric', '#adExpStatus'].forEach((selector) => {
-        const key = { '#adExpTest': 'test', '#adExpControl': 'control', '#adExpPlatform': 'platform', '#adExpMetric': 'metric', '#adExpStatus': 'status' }[selector];
-        $(selector).querySelectorAll('.msg-choice').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.value === form[key])));
-      });
-    }
   }
 
   // ---------- 네이버 가져오기 저장 ----------
@@ -806,7 +719,7 @@
     const rows = Array.isArray(detail?.rows) ? detail.rows : [];
     const status = $('#adGoogleStatus');
     const acct = detail?.accountName ? `연결된 구글 계정: ${detail.accountName}. ` : '';
-    status.textContent = g.loading ? '구글 광고 실적을 불러오는 중이에요…' : g.result?.message || (g.result?.connected ? (rows.length ? `${acct}선택한 기간의 구글 광고 실적이에요.${detail.truncated ? ' 조회 한도에 도달하여 아래 숫자는 일부 실적의 합계예요.' : ''}${detail.timeZone ? ` 기준 시간대: ${detail.timeZone}` : ''}` : `${acct}선택한 기간에 광고 실적이 없어요.`) : '아직 연결되지 않았어요. 구글 계정과 연결 서비스 준비가 필요해요.');
+    status.textContent = g.loading ? '구글 광고 실적을 불러오는 중이에요…' : g.result?.message || (g.result?.connected ? (rows.length ? `${acct}선택한 기간의 구글 광고 실적이에요.${detail.truncated ? ' 한 번에 받을 수 있는 양을 넘어서 아래 숫자는 일부 실적의 합계예요.' : ''}${detail.timeZone ? ` 기준 시간대: ${detail.timeZone}` : ''}` : `${acct}선택한 기간에 광고 실적이 없어요.`) : '아직 구글 광고와 연결되어 있지 않아서 숫자를 볼 수 없어요. 연결은 광고 담당자에게 요청해 주세요. 연결되면 이 자리에 나와요.');
     $('#adGoogleRetry').disabled = g.loading;
     const kpi = $('#adGoogleKpi');
     const table = $('#adGoogleTable');
@@ -819,7 +732,7 @@
     kpi.replaceChildren(...parts.kpi);
     body.replaceChildren(...parts.body);
     const statusLabel = { ENABLED: '사용 중', PAUSED: '일시중지', REMOVED: '삭제됨' };
-    renderTable(table, ['날짜', '캠페인', '현재 상태', '노출', '클릭', '광고비', '전환'], rows.map((row) => ({ cells: [row.date || '—', row.campaign || '—', statusLabel[row.status] || '확인 필요', fmtInt(Number(row.impressions)), fmtInt(Number(row.clicks)), parts.money(Number(row.costMicros) / 1000000), Number(row.conversions || 0).toLocaleString('ko-KR')] })), '실적이 없어요.');
+    renderTable(table, ['날짜', '캠페인', '현재 상태', '노출', '클릭', '광고비', '목표 달성'], rows.map((row) => ({ cells: [row.date || '—', row.campaign || '—', statusLabel[row.status] || '확인 필요', fmtInt(Number(row.impressions)), fmtInt(Number(row.clicks)), parts.money(Number(row.costMicros) / 1000000), Number(row.conversions || 0).toLocaleString('ko-KR')] })), '실적이 없어요.');
   }
 
   async function loadGoogle(range) {
@@ -839,6 +752,7 @@
     const googleSelected = state.filters.platform === 'google';
     $('#adEfficiency').classList.toggle('show-google-only', googleSelected);
     $('#adGoogleDetail').hidden = !googleSelected;
+    $('#adEntry').hidden = state.filters.platform !== 'naver';
     $('#adGoogleBreakdown').hidden = !googleSelected;
     renderMode();
     const ctx = buildContext();
@@ -847,8 +761,7 @@
       if (state.google.key === `${ctx.range.from}:${ctx.range.to}`) renderGoogle();
       loadGoogle(ctx.range); return;
     }
-    renderKpi(ctx); renderAb(); renderNaverDetail(); renderDaangnDetail(); renderTrend(ctx); renderRegionTable(ctx); renderInsights(ctx);
-    renderExperiments();
+    renderKpi(ctx); renderAb(); loadNaverDetail(); renderNaverDetail(); renderDaangnDetail(); renderTrend(ctx); renderRegionTable(ctx); renderInsights(ctx);
     if (state.syncApiButton) state.syncApiButton();
   }
 
@@ -856,10 +769,10 @@
     if (state.started || currentProfile?.role !== 'admin' || !$('#adEfficiency')) return;
     state.started = true;
     state.abStart = savedAbStart();
-    renderFilters(); initExperimentForm(); initLogForm();
+    renderFilters(); initLogForm();
     // 네이버 연결 확인은 광고 효율 메뉴를 처음 열 때만 한다(다른 화면에서 서버 함수를 부르지 않는다).
     // 두 번째부터는 메뉴를 열 때 자세한 값만 새로 불러온다.
-    $('#adNav').addEventListener('click', () => { if (!state.naver.checked) { state.naver.checked = true; renderApiStatus(); } else loadNaverDetail(); });
+    $('#adNav').addEventListener('click', () => { if (!state.naver.checked) { state.naver.checked = true; renderApiStatus(); } else loadNaverDetail(true); });
     $('#adAbStart').addEventListener('change', () => saveAbStart($('#adAbStart').value));
     $('#adAbAuto').addEventListener('click', () => saveAbStart(''));
     $('#adKeywordMore').addEventListener('click', () => { state.daangn.all = !state.daangn.all; renderDaangnDetail(); });

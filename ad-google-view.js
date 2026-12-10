@@ -10,7 +10,7 @@
   const FAILED_NAMES = {
     hours: '시간대', weekdays: '요일', devices: '기기', keywords: '키워드', searchTerms: '검색어', campaignSearchTerms: '검색어', regions: '지역', networks: '보이는 곳',
     assetGroups: '묶음별 실적', assets: '소재 실적', assetTexts: '소재 목록', assetPolicy: '소재 심사 상태', topCombinations: '잘 보인 조합', campaignStatus: '광고 상태',
-    assetGroupStatus: '광고 상태', locationSettings: '노출 지역', searchThemes: '검색 힌트', conversionActions: '전환 목표', conversionsByAction: '전환 종류',
+    assetGroupStatus: '광고 상태', locationSettings: '노출 지역', searchThemes: '검색 힌트', conversionActions: '목표 달성 기준', conversionsByAction: '목표 달성 종류',
     extraMetrics: '보조 숫자', ageRanges: '연령', genders: '성별'
   };
 
@@ -57,26 +57,27 @@
     const status = Ad.googleStatusView(detail);
     const now = el('div', 'ad-gnow'); now.id = 'adGoogleNow';
     const cards = el('div', 'ad-gnow-grid');
-    const item = (label, value, tone) => {
+    const settingCards = el('div', 'ad-gnow-grid');
+    const item = (label, value, tone, target = cards) => {
       const card = el('div', 'ad-gnow-item');
       const v = el('strong', `ad-gnow-value${tone ? ` is-${tone}` : ''}`, value);
       card.append(el('span', 'ad-gnow-label', label), v);
-      cards.append(card);
+      target.append(card);
     };
     const many = status.campaigns.length > 1;
     if (status.adState && !many) item('광고 상태', status.adState.label, status.adState.tone);
-    if (status.strength) item('광고 강도', status.strength);
     if (status.budgetMicros && !many) item('하루 예산', micros(status.budgetMicros));
-    if (status.bidding) item('입찰 방식', status.bidding);
-    if (status.regionCount || status.wideArea) item('노출 지역', status.wideArea ? '대한민국 전체' : `${status.regionCount}곳`, status.wideArea ? 'bad' : '');
-    if (status.conversions.length) item('전환 목표', status.conversions.join(', '));
+    // 아래 네 가지는 매일 보는 성과가 아니라 광고 설정이라, "광고 설정 보기" 접힌 묶음에 둔다.
+    if (status.strength) item('광고 강도', status.strength, '', settingCards);
+    if (status.bidding) item('입찰 방식', status.bidding, '', settingCards);
+    if (status.regionCount || status.wideArea) item('노출 지역', status.wideArea ? '대한민국 전체' : `${status.regionCount}곳`, status.wideArea ? 'bad' : '', settingCards);
+    if (status.conversions.length) item('목표 달성 기준', status.conversions.join(', '), '', settingCards);
     if (many) {
       const list = el('ul', 'ad-gnow-camps'); list.id = 'adGoogleCampaignStates';
       status.campaigns.forEach((c) => list.append(el('li', '', `${c.name} · ${c.type} · ${c.state ? c.state.label : '상태 확인 중'} · 하루 예산 ${c.budgetMicros ? micros(c.budgetMicros) : '—'}`)));
       now.append(list);
     }
     if (cards.childElementCount) now.append(cards);
-    if (status.regionNames.length && !status.wideArea) now.append(note(`노출 지역: ${status.regionNames.join(', ')}`, 'ad-gnow-regions'));
     if (status.wideArea) {
       const warn = el('p', 'ad-gwarn', '노출 지역이 대한민국 전체로 보여요. 약국 가까운 동네만 고르면 광고비를 아낄 수 있어요. 구글 광고에서 지역을 좁혀 주세요.');
       warn.setAttribute('role', 'alert'); now.append(warn);
@@ -88,7 +89,7 @@
       kpiCard('광고비', micros(t.costMicros)), kpiCard('노출', `${fmtInt(t.impressions)}회`),
       kpiCard('클릭', `${fmtInt(t.clicks)}회`, `클릭률 ${pct(t.ctr)}`),
       kpiCard('클릭당 광고비', micros(t.cpcMicros)),
-      kpiCard('전환', `${conv(t.conversions)}건`, '전화·길찾기 같은 행동')
+      kpiCard('목표 달성', `${conv(t.conversions)}건`, '전화·길찾기 같은 행동')
     ];
 
     const body = [];
@@ -115,6 +116,12 @@
     // ---------- 1. 지역 지도 ----------
     const regionView = Ad.googleRegionView(detail);
     body.push(section('gsec-map', '어느 동네에 보였나요', '지도에서 동네를 누르거나 마우스를 올리면 그 동네의 숫자가 말풍선으로 나와요.', buildMap(regionView)));
+    if (settingCards.childElementCount) {
+      const box = el('details', 'ad-gsec'); box.id = 'gsec-settings'; box.open = ui.opened.has('gsec-settings');
+      box.addEventListener('toggle', () => { if (box.open) ui.opened.add('gsec-settings'); else ui.opened.delete('gsec-settings'); });
+      box.append(el('summary', 'ad-gsec-title', '광고 설정 보기'), el('p', 'ad-gsec-desc', '구글에 정해 둔 광고 방식이에요. 바꾸려면 구글 광고에서 고쳐야 해요.'), settingCards);
+      body.push(box);
+    }
 
     function buildMap(rv) {
       if (!rv.count) return [note(rv.wide ? '노출 지역이 대한민국 전체로 되어 있어서 동네별 숫자는 나누지 않았어요.' : '아직 노출 지역 정보를 받지 못했어요.', 'ad-gempty')];
@@ -122,7 +129,7 @@
       const grid = el('div', 'ad-geo'); grid.setAttribute('role', 'group'); grid.setAttribute('aria-label', '노출 지역 지도(칸 지도)');
       const pop = el('div', 'ad-geo-pop'); pop.id = 'adGoogleMapPop'; pop.hidden = true; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', '지역 실적');
       const ctx = { map, pop, current: '', pinned: '', tiles: new Map() };
-      const popText = (r) => (r.impressions ? `노출 ${fmtInt(r.impressions)}회, 클릭 ${fmtInt(r.clicks)}회, 클릭률 ${pct(r.ctr)}, 광고비 ${micros(r.costMicros)}, 전환 ${conv(r.conversions)}건` : '아직 노출 없음');
+      const popText = (r) => (r.impressions ? `노출 ${fmtInt(r.impressions)}회, 클릭 ${fmtInt(r.clicks)}회, 클릭률 ${pct(r.ctr)}, 광고비 ${micros(r.costMicros)}, 목표 달성 ${conv(r.conversions)}건` : '아직 노출 없음');
       const shortName = (name) => name.replace(/\(.*\)$/, '').replace(/(구|시|군)$/, '');
       const makeTile = (r) => {
         const tile = el('button', `ad-geo-tile is-lv${r.level}`);
@@ -152,7 +159,7 @@
       map.append(legend, pop, note('칸으로 단순하게 그린 지도라 실제 모양·거리와는 달라요. 위쪽이 북쪽이에요. 칸 안의 숫자는 노출 횟수예요.'));
       ui.map = ctx;
       const list = el('table', 'ad-table ad-gtable'); list.id = 'adGoogleRegions';
-      renderTable(list, ['동네', '노출', '클릭', '클릭률', '광고비', '전환'], rv.regions.map((r) => ({ cells: r.impressions ? [r.name, fmtInt(r.impressions), fmtInt(r.clicks), pct(r.ctr), micros(r.costMicros), conv(r.conversions)] : [r.name, '아직 노출 없음', '—', '—', '—', '—'], className: r.impressions ? '' : 'is-quiet' })), '노출 지역이 없어요.');
+      renderTable(list, ['동네', '노출', '클릭', '클릭률', '광고비', '목표 달성'], rv.regions.map((r) => ({ cells: r.impressions ? [r.name, fmtInt(r.impressions), fmtInt(r.clicks), pct(r.ctr), micros(r.costMicros), conv(r.conversions)] : [r.name, '아직 노출 없음', '—', '—', '—', '—'], className: r.impressions ? '' : 'is-quiet' })), '노출 지역이 없어요.');
       return [map, wrapOf(list)];
     }
 
@@ -164,7 +171,7 @@
     const fillTerms = () => {
       const sorted = Ad.googleTermsView(view.searchTerms, ui.sort);
       const shown = ui.allTerms ? sorted : sorted.slice(0, TERM_ROWS);
-      renderTable(termTable, ['검색어', '노출', '클릭', '클릭률', '광고비', '전환'], shown.map((k) => {
+      renderTable(termTable, ['검색어', '노출', '클릭', '클릭률', '광고비', '목표 달성'], shown.map((k) => {
         const first = el('span', 'ad-gterm'); first.append(el('span', '', k.label));
         if (k.clicks) first.append(el('span', 'ad-badge is-good', '클릭 있음'));
         return { className: k.clicks ? 'is-hit' : '', cells: [{ node: first }, fmtInt(k.impressions), fmtInt(k.clicks), pct(k.ctr), micros(k.costMicros), conv(k.conversions)] };
@@ -204,7 +211,7 @@
         card.append(note(`${c.state ? c.state.label : '상태 확인 중'} · 하루 예산 ${c.budgetMicros ? micros(c.budgetMicros) : '—'}`));
         if (!c.started) card.append(note('아직 광고가 나가지 않았어요. 첫 노출이 생기면 숫자가 채워져요.', 'ad-gempty'));
         const nums = el('dl', 'ad-ab-numbers');
-        [['노출', `${fmtInt(c.impressions)}회`], ['클릭', `${fmtInt(c.clicks)}회`], ['클릭률', pct(c.ctr)], ['광고비', micros(c.costMicros)], ['클릭당 광고비', micros(c.cpcMicros)], ['전환', `${conv(c.conversions)}건`]].forEach(([name, value]) => {
+        [['노출', `${fmtInt(c.impressions)}회`], ['클릭', `${fmtInt(c.clicks)}회`], ['클릭률', pct(c.ctr)], ['광고비', micros(c.costMicros)], ['클릭당 광고비', micros(c.cpcMicros)], ['목표 달성', `${conv(c.conversions)}건`]].forEach(([name, value]) => {
           const box = el('div'); box.append(el('dt', '', name), el('dd', '', value)); nums.append(box);
         });
         card.append(nums); wrap.append(card);
@@ -224,7 +231,7 @@
         const card = el('article', 'ad-ab-card'); card.classList.toggle('is-done', g.done);
         const title = el('p', 'ad-ab-title'); title.append(el('span', 'ad-ab-label', ab.groups.length > 1 ? `${g.label}안` : '현재'), el('span', '', g.name));
         const nums = el('dl', 'ad-ab-numbers');
-        [['노출', `${fmtInt(g.impressions)}회`], ['클릭', `${fmtInt(g.clicks)}회`], ['클릭률', pct(g.ctr)], ['광고비', micros(g.costMicros)], ['클릭당 광고비', micros(g.cpcMicros)], ['전환', `${conv(g.conversions)}건`]].forEach(([name, value]) => {
+        [['노출', `${fmtInt(g.impressions)}회`], ['클릭', `${fmtInt(g.clicks)}회`], ['클릭률', pct(g.ctr)], ['광고비', micros(g.costMicros)], ['클릭당 광고비', micros(g.cpcMicros)], ['목표 달성', `${conv(g.conversions)}건`]].forEach(([name, value]) => {
           const box = el('div'); box.append(el('dt', '', name), el('dd', '', value)); nums.append(box);
         });
         const bar = el('span', 'ad-ab-bar'); bar.setAttribute('aria-hidden', 'true'); const fill = el('span'); fill.style.width = `${Math.round(g.progress * 100)}%`; bar.append(fill);
@@ -323,12 +330,12 @@
       const box = el('div', 'ad-stat'); const dl = el('dl'); dl.id = 'adGoogleConversions';
       cv.items.forEach((c) => { const row = el('div'); row.append(el('dt', '', c.name), el('dd', '', `${conv(c.conversions)}건`)); dl.append(row); });
       box.append(dl); convChildren.push(box);
-      if (cv.onlyOne) convChildren.push(note(`지금은 "${cv.items[0].name}"만 전환으로 세고 있어요. 전화 문의 등을 더 추가하면 종류별로 나눠서 볼 수 있어요.`));
-    } else convChildren.push(note('전환 종류 정보를 아직 받지 못했어요.', 'ad-gempty'));
+      if (cv.onlyOne) convChildren.push(note(`지금은 "${cv.items[0].name}"만 목표 달성으로 세고 있어요. 전화 문의 등을 더 추가하면 종류별로 나눠서 볼 수 있어요.`));
+    } else convChildren.push(note('어떤 행동이 목표 달성으로 세어졌는지는 아직 받지 못했어요.', 'ad-gempty'));
     const extraCards = el('div', 'ad-kpi ad-gextra'); extraCards.id = 'adGoogleExtra';
-    extraCards.append(kpiCard('상호작용률', pct(extra.interactionRate), '광고를 본 사람 중 반응한 비율'), kpiCard('평균 클릭당 비용', micros(extra.cpcMicros)), kpiCard('전환당 비용', micros(extra.costPerConversionMicros)), kpiCard('전화 통화', extra.phoneCalls === null ? '—' : `${fmtInt(extra.phoneCalls)}건`));
+    extraCards.append(kpiCard('반응한 비율', pct(extra.interactionRate), '광고를 본 사람 중 반응한 비율'), kpiCard('목표 달성 한 건당 비용', micros(extra.costPerConversionMicros)), kpiCard('전화 통화', extra.phoneCalls === null ? '—' : `${fmtInt(extra.phoneCalls)}건`));
     convChildren.push(extraCards);
-    groups.conv.push(section('gsec-conv', '목표 달성(전환)과 비용', '길찾기·전화처럼 광고로 생긴 행동과, 한 번 반응에 드는 비용이에요.', convChildren));
+    groups.conv.push(...convChildren);
 
     // ---------- 7. 연령·성별(값이 있을 때만) ----------
     const audience = Ad.googleAudienceView(detail);
@@ -342,8 +349,8 @@
     // ---------- 8. 캠페인별 ----------
     const statusLabel = { ENABLED: '사용 중', PAUSED: '일시중지', REMOVED: '삭제됨' };
     const campaignTable = el('table', 'ad-table'); campaignTable.id = 'adGoogleCampaigns';
-    renderTable(campaignTable, ['캠페인', '현재 상태', '노출', '클릭', '클릭률', '광고비', '전환'], view.campaigns.map((c) => ({ cells: [c.name || '—', statusLabel[c.status] || '확인 필요', fmtInt(c.impressions), fmtInt(c.clicks), pct(c.ctr), micros(c.costMicros), conv(c.conversions)] })), '캠페인이 없어요.');
-    if (view.campaigns.length) groups.camp.push(section('gsec-camp', '캠페인별 실적', '광고 묶음 전체(캠페인)별 합계예요.', [wrapOf(campaignTable)]));
+    renderTable(campaignTable, ['캠페인', '현재 상태', '노출', '클릭', '클릭률', '광고비', '목표 달성'], view.campaigns.map((c) => ({ cells: [c.name || '—', statusLabel[c.status] || '확인 필요', fmtInt(c.impressions), fmtInt(c.clicks), pct(c.ctr), micros(c.costMicros), conv(c.conversions)] })), '캠페인이 없어요.');
+    if (view.campaigns.length > 1) groups.camp.push(section('gsec-camp', '캠페인별 실적', '광고 묶음 전체(캠페인)별 합계예요.', [wrapOf(campaignTable)]));
 
     // ---------- 자세히 보기(묶음) ----------
     const sums = Ad.googleSectionSummaries(detail);
@@ -366,7 +373,7 @@
     ctx.tiles.forEach(({ tile: other }, key) => { other.classList.toggle('is-active', key === id); other.setAttribute('aria-expanded', String(key === id && ctx.pinned === id)); });
     const h = ctx.format;
     const pop = ctx.pop;
-    const rows = r.impressions ? [['노출', `${h.int(r.impressions)}회`], ['클릭', `${h.int(r.clicks)}회`], ['클릭률', h.pct(r.ctr)], ['광고비', h.micros(r.costMicros)], ['전환', `${h.conv(r.conversions)}건`]] : [];
+    const rows = r.impressions ? [['노출', `${h.int(r.impressions)}회`], ['클릭', `${h.int(r.clicks)}회`], ['클릭률', h.pct(r.ctr)], ['광고비', h.micros(r.costMicros)], ['목표 달성', `${h.conv(r.conversions)}건`]] : [];
     const close = document.createElement('button'); close.type = 'button'; close.className = 'ad-geo-close'; close.textContent = '닫기';
     close.addEventListener('click', (event) => { event.stopPropagation(); const key = ctx.current; ctx.pinned = ''; hide(ctx); focusTile(ctx, key); });
     const head = document.createElement('strong'); head.className = 'ad-geo-title'; head.textContent = r.name;

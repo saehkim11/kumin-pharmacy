@@ -72,8 +72,10 @@ async function richChecks(page, width) {
   await page.waitForTimeout(100);
   await loadRich(page, richDetail(), true);
   // 핵심 발견 구역: 요약 카드 아래, 지도 위. 자세히 보기는 접힌 채 한 줄 요약만 보인다.
-  const order = await page.evaluate(() => { const y = (q) => document.querySelector(q).getBoundingClientRect().top; return [y('#adGoogleKpi'), y('#adGoogleInsights'), y('#gsec-map'), y('#adGoogleMore')]; });
-  assert.ok(order[0] < order[1] && order[1] < order[2] && order[2] < order[3], '화면 순서: 요약 카드 → 핵심 발견 → 지도 → 자세히 보기');
+  const order = await page.evaluate(() => { const y = (q) => document.querySelector(q).getBoundingClientRect().top; return [y('#adGoogleKpi'), y('#adGoogleInsights'), y('#gsec-map'), y('#gsec-settings'), y('#adGoogleMore')]; });
+  assert.ok(order[0] < order[1] && order[1] < order[2] && order[2] < order[3] && order[3] < order[4], '화면 순서: 요약 카드 → 핵심 발견 → 지도 → 광고 설정 → 자세히 보기');
+  assert.equal(await page.locator('#gsec-settings').evaluate((n) => n.open), false, '광고 설정은 기본이 접힘');
+  assert.ok(await page.locator('#adGoogleNow').evaluate((n, kpi) => n.compareDocumentPosition(document.querySelector(kpi)) & Node.DOCUMENT_POSITION_FOLLOWING, '#adGoogleKpi'), '캠페인 상태 줄은 요약 카드 위에 남는다');
   const insText = await page.locator('#adGoogleInsights').innerText();
   assert.match(insText, /핵심 발견/);
   assert.match(await page.locator('#adGoogleCaution').innerText(), /표본이 적어요.*클릭 6회/);
@@ -87,10 +89,12 @@ async function richChecks(page, width) {
   }
   assert.match(insText, /목표 달성|전화 통화/);
   assert.match(insText, /검색어/);
-  assert.equal(await page.locator('#adGoogleMore details.ad-ggroup').count(), 4);
+  assert.equal(await page.locator('#adGoogleMore details.ad-ggroup').count(), 3, '캠페인이 하나면 캠페인별 묶음은 만들지 않는다');
   assert.equal(await page.locator('#adGoogleMore details.ad-ggroup[open]').count(), 0, '묶음은 기본이 접힘');
   const more = await page.locator('#adGoogleMore').innerText();
-  for (const word of ['클릭은 어디서·언제 오나요', '어떤 말·문구에 반응했나요', '목표 달성(전화·길찾기)과 비용은요', '캠페인별로는 어떤가요']) assert.ok(more.includes(word), `묶음 제목: ${word}`);
+  for (const word of ['클릭은 어디서·언제 오나요', '어떤 말·문구에 반응했나요', '목표 달성(전화·길찾기)과 비용은요']) assert.ok(more.includes(word), `묶음 제목: ${word}`);
+  assert.equal(more.includes('캠페인별로는 어떤가요'), false);
+  assert.equal((more.match(/목표 달성\(전환\)과 비용/g) || []).length, 0, '묶음 안에 같은 제목의 소제목을 또 두지 않는다');
   assert.match(await page.locator('#ggrp-where > summary').innerText(), /클릭 \d+회 중 \d+%가/);
   assert.match(await page.locator('#ggrp-conv > summary').innerText(), /목표 달성 2건/);
   assert.equal(await page.locator('#adGoogleSearchTerms').isVisible(), false, '접힌 묶음 안의 표는 보이지 않는다');
@@ -120,7 +124,13 @@ async function richChecks(page, width) {
   await shot(page, width, 'google-insights-big', '#adGoogleInsights');
   await loadRich(page, richDetail());
   const now = await page.locator('#adGoogleNow').innerText();
-  for (const word of ['심사 중', '좋음', '1,000원', '전환수 최대화', '13곳', '길찾기']) assert.match(now, new RegExp(word), `상태 줄: ${word}`);
+  for (const word of ['심사 중', '1,000원']) assert.match(now, new RegExp(word), `상태 줄: ${word}`);
+  for (const word of ['광고 강도', '입찰 방식', '13곳', '노출 지역: ']) assert.doesNotMatch(now, new RegExp(word), `설정은 맨 위에 두지 않는다: ${word}`);
+  await page.locator('#gsec-settings > summary').click();
+  const settings = await page.locator('#gsec-settings').innerText();
+  for (const word of ['좋음', '전환수 최대화', '13곳', '길찾기']) assert.match(settings, new RegExp(word), `광고 설정: ${word}`);
+  assert.doesNotMatch(await page.locator('#adGoogleDetail').innerText(), /노출 지역: 강남구/, '노출 지역 이름 나열은 지도와 표가 대신한다');
+  await page.locator('#gsec-settings > summary').click();
   assert.equal(await page.locator('#adGoogleNow .ad-gwarn').count(), 0);
   // 지도: 칸 13개, 호버 → 말풍선, 나가면 닫힘
   assert.equal(await page.locator('#adGoogleMap .ad-geo-tile').count(), 13);
@@ -187,8 +197,9 @@ async function richChecks(page, width) {
   assert.match(await page.locator('#adGoogleBody').innerText(), /1번 조합/);
   assert.match(await page.locator('#adGoogleBody').innerText(), /구글 지도[\s\S]*구글 검색|구글 검색[\s\S]*구글 지도/);
   assert.match(await page.locator('#adGoogleConversions').innerText(), /길찾기/);
-  assert.match(await page.locator('#adGoogleBody').innerText(), /길찾기 \(소개 페이지 지도 보기 클릭\)"만 전환으로 세고/);
-  assert.match(await page.locator('#adGoogleExtra').innerText(), /상호작용률[\s\S]*1\.9%|상호작용률/);
+  assert.match(await page.locator('#adGoogleBody').innerText(), /길찾기 \(소개 페이지 지도 보기 클릭\)"만 목표 달성으로 세고/);
+  assert.match(await page.locator('#adGoogleExtra').innerText(), /반응한 비율[\s\S]*1\.9%|반응한 비율/);
+  assert.doesNotMatch(await page.locator('#adGoogleExtra').innerText(), /평균 클릭당 비용/, '요약 카드와 같은 값은 반복하지 않는다');
   assert.match(await page.locator('#adGoogleBody').innerText(), /1건/);
   assert.equal(await page.locator('#adGoogleBody').getByText('연령', { exact: true }).count(), 0);
   await noOverflow(page, width, '풍부한 데이터');
@@ -261,6 +272,14 @@ async function richChecks(page, width) {
   assert.equal((compare.match(/아직 광고가 나가지 않았어요/g) || []).length, 1, '실적이 있는 캠페인에는 안내가 없다');
   await noOverflow(page, width, '캠페인 두 개');
   await shot(page, width, 'google-two-campaigns', '#gsec-campaigns');
+  // 캠페인이 둘 이상 실적을 냈으면 캠페인별 표가 생긴다
+  await loadRich(page, richDetail({ campaignStatus: twoCampaigns, rows: [{ date: '2026-12-01', campaign: 'Campaign #1', status: 'ENABLED', ...m(100, 2, 1000000) }, { date: '2026-12-01', campaign: '구민동물병원 | 강동구 검색 테스트', status: 'ENABLED', ...m(10, 1, 1000000) }] }));
+  assert.equal(await page.locator('#adGoogleCampaigns tbody tr').count(), 2);
+  assert.equal(await page.locator('#ggrp-camp').count(), 1);
+  // 조합 목록의 필드 이름(HEADLINE_1 등)은 쉬운 말로: "기타"로 뭉뚱그리지 않는다
+  await loadRich(page, richDetail({ topCombinations: [{ group: '봄 소재', combos: [[{ field: 'HEADLINE_1', text: '문구1' }, { field: 'DESCRIPTION_1', text: '문구2' }, { field: 'CALL_TO_ACTION', text: '' }, { field: 'TALL_PORTRAIT_MARKETING_IMAGE', text: '' }]] }] }));
+  const comboText = await page.locator('#adGoogleBody').innerText();
+  assert.match(comboText, /제목: 문구1/); assert.match(comboText, /설명: 문구2/); assert.match(comboText, /행동 버튼/); assert.doesNotMatch(comboText, /기타: /);
   // 캠페인이 하나뿐이면 나란히 보기를 만들지 않는다
   await loadRich(page, richDetail());
   assert.equal(await page.locator('#adGoogleCampaignCompare').count(), 0);
@@ -301,12 +320,14 @@ async function richChecks(page, width) {
       assert.match(await page.locator('#adGoogleBody').innerText(), /휴대폰[\s\S]*86%/);
       assert.match(await page.locator('#adGoogleKeywords').innerText(), /동물약국[\s\S]*일치/);
       assert.match(await page.locator('#adGoogleSearchTerms').innerText(), /강아지 약/);
-      assert.equal(await page.locator('#adGoogleCampaigns tbody tr').count(), 1);
+      assert.equal(await page.locator('#adGoogleCampaigns').count(), 0, '캠페인이 하나면 캠페인별 표는 만들지 않는다(날짜별 표가 대신한다)');
       assert.match(await page.locator('#adGoogleKpi').innerText(), /3\.6%/);
       assert.match(await page.locator('#adGoogleStatus').innerText(), /Asia\/Seoul/);
       assert.match(await page.locator('#adGoogleStatus').innerText(), /연결된 구글 계정: 구민동물약국/);
       assert.equal(await page.locator('#adGoogleTable tbody tr').count(), 2);
       assert.match(await page.locator('#adGoogleTable thead').innerText(), /현재 상태/);
+      assert.match(await page.locator('#adGoogleTable thead').innerText(), /목표 달성/);
+      assert.doesNotMatch(await page.locator('#adGoogleTable thead').innerText(), /전환/);
       assert.match(await page.locator('#adGoogleTable tbody').innerText(), /사용 중/);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}px 가로 넘침`);
       await page.evaluate((data) => { window.AdApi.fetchGoogleDetail = async () => ({ ...data, detail: { ...data.detail, truncated: true } }); }, reply);

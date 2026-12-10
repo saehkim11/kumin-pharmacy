@@ -707,4 +707,10 @@ check('googleSectionSummaries: 클릭 출처 줄에 목표 달성이 난 곳이 
   assert.doesNotMatch(Ad.googleSectionSummaries(gBase({ networks: [{ name: 'YOUTUBE', ...gm(700, 110, 0, 0) }] })).where, /목표 달성/);
 });
 
+check('googleSectionSummaries: 노출 전 새 캠페인도 캠페인 수에 센다', () => {
+  const rows = gRows(2, gm(100, 5, 500000000, 0)).map((r) => ({ ...r, campaign: 'C1' }));
+  const s = Ad.googleSectionSummaries(gBase({ rows, campaignStatus: [{ name: 'C1', status: 'ENABLED', primaryStatus: 'LEARNING', channel: 'PERFORMANCE_MAX', budgetMicros: 1000000000 }, { name: '검색 테스트', status: 'ENABLED', primaryStatus: 'PENDING', channel: 'SEARCH', budgetMicros: 1000000000 }] }));
+  assert.match(s.campaign, /^캠페인 2개, 광고비 합계/);
+});
+
 console.log(`ad-core: ${count}개 통과`);
