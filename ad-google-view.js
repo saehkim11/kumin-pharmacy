@@ -5,7 +5,7 @@
   const Ad = window.AdCore;
   const TERM_ROWS = 15;
   const ASSET_ROWS = 20;
-  const ui = { sort: 'clicks', allTerms: false, allAssets: false, closed: new Set(), map: null, bound: false };
+  const ui = { sort: 'clicks', allTerms: false, allAssets: false, closed: new Set(), opened: new Set(), map: null, bound: false };
 
   const FAILED_NAMES = {
     hours: '시간대', weekdays: '요일', devices: '기기', keywords: '키워드', searchTerms: '검색어', campaignSearchTerms: '검색어', regions: '지역', networks: '보이는 곳',
@@ -38,6 +38,17 @@
       box.addEventListener('toggle', () => { if (box.open) ui.closed.delete(id); else ui.closed.add(id); });
       const summary = el('summary', 'ad-gsec-title', title);
       box.append(summary, el('p', 'ad-gsec-desc', desc), ...children);
+      return box;
+    };
+    // 자세히 보기 묶음: 기본은 접혀 있고, 제목 옆에 한 줄 요약을 둔다. 연 상태는 다시 그려도 유지한다.
+    const group = (id, title, summaryText, children) => {
+      const box = el('details', 'ad-ggroup'); box.id = id;
+      box.open = ui.opened.has(id);
+      box.addEventListener('toggle', () => { if (box.open) ui.opened.add(id); else ui.opened.delete(id); });
+      const head = el('summary', 'ad-ggroup-head');
+      head.append(el('span', 'ad-ggroup-title', title), el('span', 'ad-ggroup-sum', summaryText));
+      const inner = el('div', 'ad-ggroup-body'); inner.append(...children);
+      box.append(head, inner);
       return box;
     };
     const subTitle = (text) => el('h5', 'ad-gsub', text);
@@ -77,10 +88,28 @@
       kpiCard('광고비', micros(t.costMicros)), kpiCard('노출', `${fmtInt(t.impressions)}회`),
       kpiCard('클릭', `${fmtInt(t.clicks)}회`, `클릭률 ${pct(t.ctr)}`),
       kpiCard('클릭당 광고비', micros(t.cpcMicros)),
-      kpiCard('전환', `${conv(t.conversions)}건`)
+      kpiCard('전환', `${conv(t.conversions)}건`, '전화·길찾기 같은 행동')
     ];
 
     const body = [];
+    const groups = { where: [], words: [], conv: [], camp: [] };
+
+    // ---------- 핵심 발견 ----------
+    const insights = Ad.googleInsights(detail);
+    const ins = el('div', 'ad-gins'); ins.id = 'adGoogleInsights';
+    ins.append(el('h4', 'ad-gins-title', '핵심 발견'), el('p', 'ad-gins-desc', '숫자를 보고 먼저 알아 두면 좋은 것만 골랐어요.'));
+    if (insights.caution) { const c = el('p', 'ad-gcaution', insights.caution); c.id = 'adGoogleCaution'; c.setAttribute('role', 'status'); ins.append(c); }
+    if (insights.items.length) {
+      const list = el('ol', 'ad-gins-list');
+      insights.items.forEach((x) => {
+        const card = el('li', `ad-gin is-${x.tone}`); card.dataset.insight = x.id;
+        const act = el('p', 'ad-gin-action'); act.append(el('strong', '', '해 볼 것 '), x.action);
+        card.append(el('span', 'ad-gin-badge', x.toneLabel), el('p', 'ad-gin-title', x.title), el('p', 'ad-gin-evidence', x.evidence), act);
+        list.append(card);
+      });
+      ins.append(list);
+    } else ins.append(note('아직 뚜렷하게 말씀드릴 내용이 없어요. 숫자가 더 쌓이면 여기에 정리돼요.', 'ad-gempty'));
+    body.push(ins);
     if (view.summary) body.push(note(view.summary));
 
     // ---------- 1. 지역 지도 ----------
@@ -162,7 +191,7 @@
       hint.append(ul, note('힌트일 뿐이에요. 실제로 클릭을 만든 말은 위 검색어 표를 보세요.'));
       termChildren.push(hint);
     }
-    body.push(section('gsec-terms', '클릭을 만든 말', '사람들이 구글에서 실제로 친 말이에요. 클릭이 난 말은 초록색으로 표시돼요.', termChildren));
+    groups.words.push(section('gsec-terms', '클릭을 만든 말', '사람들이 구글에서 실제로 친 말이에요. 클릭이 난 말은 초록색으로 표시돼요.', termChildren));
 
     // ---------- 2-1. 캠페인 나란히 보기(PMax와 검색 등) ----------
     const camps = Ad.googleCampaignView(detail);
@@ -180,7 +209,7 @@
         });
         card.append(nums); wrap.append(card);
       });
-      body.push(section('gsec-campaigns', '캠페인 나란히 보기', '자동 최적화(PMax)와 검색 광고처럼 방식이 다른 캠페인을 같은 기간으로 비교해요. 두 캠페인이 같은 사람에게 함께 나갈 수 있으니 합계는 위의 요약 카드로 확인하세요.', [wrap]));
+      groups.camp.push(section('gsec-campaigns', '캠페인 나란히 보기', '자동 최적화(PMax)와 검색 광고처럼 방식이 다른 캠페인을 같은 기간으로 비교해요. 두 캠페인이 같은 사람에게 함께 나갈 수 있으니 합계는 위의 요약 카드로 확인하세요.', [wrap]));
     }
 
     // ---------- 3. A/B 테스트 준비 ----------
@@ -256,11 +285,11 @@
       });
       abChildren.push(box);
     });
-    body.push(section('gsec-ab', '문구·소재 비교 (A/B 테스트)', '광고 문구나 사진 묶음을 두 가지로 만들어 어느 쪽에 반응이 오는지 볼 때 쓰는 자리예요.', abChildren));
+    groups.words.push(section('gsec-ab', '문구·소재 비교 (A/B 테스트)', '광고 문구나 사진 묶음을 두 가지로 만들어 어느 쪽에 반응이 오는지 볼 때 쓰는 자리예요.', abChildren));
 
     // ---------- 4. 보이는 곳 ----------
     const nets = Ad.googleNetworkView(detail);
-    body.push(section('gsec-net', '광고가 나간 곳', '구글 검색, 지도, 유튜브 등 어디에서 광고가 보였는지 비중이에요.', nets.length ? [shareStats('노출 비중', nets)] : [note('이 기간에 광고가 나간 곳 기록이 아직 없어요.', 'ad-gempty')]));
+    groups.where.push(section('gsec-net', '광고가 나간 곳', '구글 검색, 지도, 유튜브 등 어디에서 광고가 보였는지 비중이에요.', nets.length ? [shareStats('노출 비중', nets)] : [note('이 기간에 광고가 나간 곳 기록이 아직 없어요.', 'ad-gempty')]));
 
     // ---------- 5. 기기·시간대·요일 ----------
     const timeChildren = [];
@@ -269,7 +298,7 @@
     if (view.devices.length) { const pair = el('div', 'ad-stat-pair'); pair.append(shareStats('기기', view.devices)); timeChildren.push(pair); }
     if (view.weekdays.length) timeChildren.push(subTitle('요일별 노출·클릭'), pairChart('adGoogleWeek', '요일별', view.weekdays));
     if (!timeChildren.length) timeChildren.push(note('이 기간에는 시간·요일·기기별 기록이 아직 없어요.', 'ad-gempty'));
-    body.push(section('gsec-time', '언제, 어떤 기기로 봤나요', '시간대·요일·기기별로 노출과 클릭을 나눠 본 거예요.', timeChildren));
+    groups.where.push(section('gsec-time', '언제, 어떤 기기로 봤나요', '시간대·요일·기기별로 노출과 클릭을 나눠 본 거예요.', timeChildren));
 
     // ---------- 6. 전환·보조 숫자 ----------
     const cv = Ad.googleConversionView(detail);
@@ -284,7 +313,7 @@
     const extraCards = el('div', 'ad-kpi ad-gextra'); extraCards.id = 'adGoogleExtra';
     extraCards.append(kpiCard('상호작용률', pct(extra.interactionRate), '광고를 본 사람 중 반응한 비율'), kpiCard('평균 클릭당 비용', micros(extra.cpcMicros)), kpiCard('전환당 비용', micros(extra.costPerConversionMicros)), kpiCard('전화 통화', extra.phoneCalls === null ? '—' : `${fmtInt(extra.phoneCalls)}건`));
     convChildren.push(extraCards);
-    body.push(section('gsec-conv', '목표 달성(전환)과 비용', '길찾기·전화처럼 광고로 생긴 행동과, 한 번 반응에 드는 비용이에요.', convChildren));
+    groups.conv.push(section('gsec-conv', '목표 달성(전환)과 비용', '길찾기·전화처럼 광고로 생긴 행동과, 한 번 반응에 드는 비용이에요.', convChildren));
 
     // ---------- 7. 연령·성별(값이 있을 때만) ----------
     const audience = Ad.googleAudienceView(detail);
@@ -292,14 +321,22 @@
       const pair = el('div', 'ad-stat-pair');
       if (audience.ages.length) pair.append(shareStats('연령', audience.ages));
       if (audience.genders.length) pair.append(shareStats('성별', audience.genders));
-      body.push(section('gsec-aud', '어떤 분들이 봤나요', '구글이 알려 준 연령과 성별별 노출이에요. 알 수 없는 분도 있어요.', [pair]));
+      groups.where.push(section('gsec-aud', '어떤 분들이 봤나요', '구글이 알려 준 연령과 성별별 노출이에요. 알 수 없는 분도 있어요.', [pair]));
     }
 
     // ---------- 8. 캠페인별 ----------
     const statusLabel = { ENABLED: '사용 중', PAUSED: '일시중지', REMOVED: '삭제됨' };
     const campaignTable = el('table', 'ad-table'); campaignTable.id = 'adGoogleCampaigns';
     renderTable(campaignTable, ['캠페인', '현재 상태', '노출', '클릭', '클릭률', '광고비', '전환'], view.campaigns.map((c) => ({ cells: [c.name || '—', statusLabel[c.status] || '확인 필요', fmtInt(c.impressions), fmtInt(c.clicks), pct(c.ctr), micros(c.costMicros), conv(c.conversions)] })), '캠페인이 없어요.');
-    if (view.campaigns.length) body.push(section('gsec-camp', '캠페인별 실적', '광고 묶음 전체(캠페인)별 합계예요.', [wrapOf(campaignTable)]));
+    if (view.campaigns.length) groups.camp.push(section('gsec-camp', '캠페인별 실적', '광고 묶음 전체(캠페인)별 합계예요.', [wrapOf(campaignTable)]));
+
+    // ---------- 자세히 보기(묶음) ----------
+    const sums = Ad.googleSectionSummaries(detail);
+    const moreBox = el('div', 'ad-gmore'); moreBox.id = 'adGoogleMore';
+    moreBox.append(el('h4', 'ad-gmore-title', '자세히 보기'), el('p', 'ad-gmore-desc', '궁금한 묶음을 눌러 열어 보세요.'));
+    [['ggrp-where', '클릭은 어디서·언제 오나요', sums.where, groups.where], ['ggrp-words', '어떤 말·문구에 반응했나요', sums.words, groups.words], ['ggrp-conv', '목표 달성(전화·길찾기)과 비용은요', sums.conversion, groups.conv], ['ggrp-camp', '캠페인별로는 어떤가요', sums.campaign, groups.camp]]
+      .filter(([, , , kids]) => kids.length).forEach(([id, title, text, kids]) => moreBox.append(group(id, title, text, kids)));
+    body.push(moreBox);
 
     const failed = view.failed.filter((k) => k !== 'assetLookup');
     if (failed.length) body.push(note(`일부 값은 받지 못했어요: ${[...new Set(failed.map((k) => FAILED_NAMES[k] || k))].join(', ')}`));

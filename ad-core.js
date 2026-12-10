@@ -588,6 +588,162 @@
     }).filter(Boolean);
     return { groups, minImpressions: GOOGLE_ASSET_MIN_IMPRESSIONS };
   }
+  // ---------- 구글: 핵심 발견(규칙 기반, 외부 호출 없음) ----------
+  // 임계값은 "적은 표본으로 단정하지 않기"가 기준이다. 숫자가 작으면 우연으로도 크게 흔들리므로 모두 보수적으로 잡았다.
+  const GOOGLE_LOW_CLICKS = 100;       // 클릭이 이보다 적으면 어떤 비교도 아직 참고용이다(노출·클릭 비율의 오차가 크다).
+  const GOOGLE_LOW_CONVERSIONS = 5;    // 목표 달성이 이보다 적으면 전환율·건당 비용이 한두 건에 좌우된다.
+  const GOOGLE_NET_MIN_CLICKS = 10;    // 나간 곳별 비중은 클릭이 10회는 있어야 말할 수 있다.
+  const GOOGLE_NET_DOMINANT = 0.5;     // 한 곳이 절반 이상이면 "몰려 있다"고 말한다.
+  const GOOGLE_DEVICE_MIN_CLICKS = 20; // 기기별 비중은 클릭 20회 미만이면 말하지 않는다.
+  const GOOGLE_DEVICE_DOMINANT = 0.6;  // 한 기기가 60% 이상일 때만 쏠림으로 본다.
+  const GOOGLE_HOUR_MIN_CLICKS = 20;   // 24칸으로 나누므로 클릭 20회 미만이면 시간대 비교가 무의미하다.
+  const GOOGLE_HOUR_PEAK_SHARE = 0.25; // 한 시간대가 25% 이상이어야 몰림이다(고르게 퍼지면 약 4%).
+  const GOOGLE_TERM_MIN_IMPRESSIONS = 100; // 노출이 이보다 적으면 검색어 설명 비율을 따지지 않는다.
+  const GOOGLE_TERM_LOW_COVERAGE = 0.5; // 검색어로 확인된 노출이 절반 미만이면 검색어만으로 이유를 알 수 없다.
+  const GOOGLE_BUDGET_MIN_DAYS = 3;    // 첫날·둘째 날은 광고가 도는 중이라 예산 대비를 보지 않는다.
+  const GOOGLE_BUDGET_LOW = 0.5;       // 예산의 절반도 못 쓰면 보이는 횟수가 적다는 신호.
+  const GOOGLE_BUDGET_HIGH = 0.9;      // 거의 다 쓰면 예산이 한계일 수 있다.
+  const GOOGLE_INSIGHT_MAX = 5;
+  const GOOGLE_NET_SHORT = { SEARCH: '구글 검색', SEARCH_PARTNERS: '검색 제휴 사이트', CONTENT: '웹사이트·앱 광고', YOUTUBE: '유튜브', YOUTUBE_SEARCH: '유튜브 검색', YOUTUBE_WATCH: '유튜브', MAPS: '구글 지도', GMAIL: '지메일', DISCOVER: '추천 화면', MIXED: '구분 안 된 곳', GOOGLE_TV: '구글 TV' };
+  const GOOGLE_NET_SEARCHY = ['SEARCH', 'SEARCH_PARTNERS', 'MAPS'];
+  const GOOGLE_TONE_LABELS = { good: '좋은 소식', check: '확인 필요', info: '참고' };
+  const shortName = (name) => String(name || '').replace(/\s*\(.*\)\s*$/, '');
+  const clip = (text, n = 24) => (text.length > n ? `${text.slice(0, n)}…` : text);
+  const pctText = (v) => `${Math.round(v * 100)}%`;
+  function googleMoneyText(detail, micros) {
+    const cur = /^[A-Z]{3}$/.test(detail?.currencyCode || '') ? detail.currencyCode : '';
+    if (micros === null || micros === undefined || Number.isNaN(micros) || !cur) return '—';
+    const v = Number(micros) / 1000000;
+    return cur === 'KRW' ? `${Math.round(v).toLocaleString('ko-KR')}원` : `${v.toLocaleString('ko-KR', { maximumFractionDigits: 2 })} ${cur}`;
+  }
+  const googleConvText = (v) => Number(Number(v || 0).toFixed(2)).toLocaleString('ko-KR');
+  // 핵심 발견: { caution(표본 경고 한 줄 또는 ''), items: [{ id, tone, toneLabel, title, evidence, action, priority }] }. 값이 없으면 그 발견은 만들지 않는다.
+  function googleInsights(detail) {
+    const view = googleDetailView(detail);
+    const t = view.totals;
+    const money = (micros) => googleMoneyText(detail, micros);
+    const int = (v) => Number(v).toLocaleString('ko-KR');
+    const lowClicks = t.clicks < GOOGLE_LOW_CLICKS, lowConv = t.conversions < GOOGLE_LOW_CONVERSIONS;
+    const items = [];
+    const add = (id, tone, priority, title, evidence, action) => items.push({ id, tone, toneLabel: GOOGLE_TONE_LABELS[tone], priority, title, evidence, action });
+    const hasData = t.impressions > 0 || t.clicks > 0;
+    const caution = hasData && (lowClicks || lowConv) ? `아직 결론 내기엔 표본이 적어요. 클릭 ${int(t.clicks)}회, 목표 달성 ${googleConvText(t.conversions)}건이라 아래 내용은 참고만 해 주세요.` : '';
+
+    // 1. 목표 달성(전화·길찾기 같은 행동)
+    if (t.clicks > 0) {
+      const sure = lowClicks ? ' 클릭이 적어서 아직 이상 신호라고 보긴 어려워요.' : '';
+      if (t.conversions <= 0) {
+        add('conversion', 'check', 10, `클릭 ${int(t.clicks)}회가 있었지만 목표 달성(전화·길찾기)은 0건이에요.`, `광고비 ${money(t.costMicros)}를 쓰는 동안 기록된 행동이 없어요.${sure}`, '전화·길찾기 버튼이 광고에서 이어지는 화면에서 눈에 잘 띄는지 확인해 보세요.');
+      } else {
+        const cv = googleConversionView(detail).items.filter((i) => i.conversions > 0);
+        const parts = cv.map((i) => `${shortName(i.name)} ${googleConvText(i.conversions)}건`);
+        const calls = detail?.extraMetrics ? gnum(detail.extraMetrics.phoneCalls) : null;
+        const noCall = calls === 0 && cv.length > 0;
+        const perConv = t.costMicros / t.conversions;
+        const rate = t.conversions / t.clicks;
+        add('conversion', lowConv ? 'info' : 'good', 8,
+          noCall ? `전화 통화는 0건이고, ${parts.join('·') || `목표 달성 ${googleConvText(t.conversions)}건`}이 기록됐어요.` : `클릭 ${int(t.clicks)}회 중 ${googleConvText(t.conversions)}건이 목표 달성(전화·길찾기 같은 행동)으로 이어졌어요.`,
+          `클릭 대비 ${(rate * 100).toFixed(1)}%, 한 건당 광고비 ${money(perConv)}.${lowConv ? ' 건수가 적어 우연일 수 있어요.' : ''}`,
+          noCall ? '전화 문의를 원하면 광고 문구나 소개 화면에서 전화 버튼이 눈에 띄는지 확인해 보세요.' : "어떤 행동이 많은지 '목표 달성과 비용'에서 확인해 보세요.");
+      }
+    }
+
+    // 2. 클릭이 어디서 오나
+    const nets = (Array.isArray(detail?.networks) ? detail.networks : []).filter((n) => n && n.name && (gnum(n.impressions) || gnum(n.clicks)));
+    const netClicks = nets.reduce((s, n) => s + gnum(n.clicks), 0), netCost = nets.reduce((s, n) => s + gnum(n.costMicros), 0);
+    if (netClicks >= GOOGLE_NET_MIN_CLICKS) {
+      const top = [...nets].sort((a, b) => gnum(b.clicks) - gnum(a.clicks))[0];
+      const share = gnum(top.clicks) / netClicks, name = GOOGLE_NET_SHORT[top.name] || '구분 안 된 곳';
+      const searchy = GOOGLE_NET_SEARCHY.includes(top.name);
+      const costShare = netCost ? ` 광고비는 ${pctText(gnum(top.costMicros) / netCost)}가 여기서 쓰였어요.` : '';
+      const title = share >= GOOGLE_NET_DOMINANT ? `클릭의 ${pctText(share)}가 ${name}에서 나왔어요.` : `클릭이 여러 곳에 나뉘어 있고, ${name}이 ${pctText(share)}로 가장 많아요.`;
+      add('network', searchy ? 'info' : 'check', searchy ? 5 : 7, title, `${name} 클릭 ${int(gnum(top.clicks))}회 / 전체 ${int(netClicks)}회.${costShare}`,
+        searchy ? '검색·지도는 필요해서 찾는 분이 많은 곳이에요. 이 흐름이 이어지는지 지켜보세요.' : "검색·지도가 아닌 곳의 클릭은 무심코 누른 것일 수 있어요. '목표 달성과 비용'에서 행동으로 이어졌는지 비교해 보세요.");
+    }
+
+    // 3. 캠페인 상태·예산
+    const camps = googleCampaignView(detail).campaigns;
+    const idle = camps.filter((c) => !c.started);
+    if (idle.length) {
+      const names = idle.slice(0, 2).map((c) => `"${clip(c.name, 20)}"`).join(', ') + (idle.length > 2 ? ` 외 ${idle.length - 2}개` : '');
+      add('idle', 'check', 6, `캠페인 ${names}에는 아직 광고가 나가지 않았어요.`, `상태: ${[...new Set(idle.map((c) => (c.state ? c.state.label : '상태 확인 중')))].join(', ')}.`, "'심사 중'이면 기다려 보시고, 오래 계속되면 구글 광고에서 승인 여부를 확인하세요.");
+    }
+    const budgeted = camps.filter((c) => c.started && c.budgetMicros && !(c.state && c.state.label === '일시중지'));
+    const budgetSum = budgeted.reduce((s, c) => s + Number(c.budgetMicros), 0);
+    if (budgetSum && view.days.length >= GOOGLE_BUDGET_MIN_DAYS) {
+      const spent = budgeted.reduce((s, c) => s + c.costMicros, 0) / view.days.length;
+      const ratioUsed = spent / budgetSum;
+      const base = `하루 예산 ${money(budgetSum)} 중 하루 평균 ${money(spent)}(${pctText(ratioUsed)})를 썼어요.`;
+      if (ratioUsed < GOOGLE_BUDGET_LOW) add('budget', 'check', 6, base, `예산의 절반도 쓰지 못했어요(최근 ${view.days.length}일 평균).`, '예산보다 적게 나가는 건 광고가 보이는 횟수가 적다는 뜻일 수 있어요. 노출 지역과 문구를 확인해 보세요.');
+      else if (ratioUsed >= GOOGLE_BUDGET_HIGH) add('budget', 'info', 3, base, '예산을 거의 다 쓰고 있어요.', '효과를 확인한 뒤에 예산을 늘릴지 정하세요.');
+    }
+
+    // 4. 검색어가 클릭 이유를 얼마나 설명하나
+    const hasTermList = Array.isArray(detail?.searchTerms) || Array.isArray(detail?.campaignSearchTerms);
+    if (hasTermList && t.impressions >= GOOGLE_TERM_MIN_IMPRESSIONS) {
+      const termImp = view.searchTerms.reduce((s, k) => s + k.impressions, 0);
+      const coverage = Math.min(1, termImp / t.impressions);
+      if (coverage < GOOGLE_TERM_LOW_COVERAGE) {
+        add('terms', 'info', 4, `검색어로 확인된 노출은 전체의 ${pctText(coverage)}뿐이에요. 검색어로는 클릭 이유를 알 수 없어요.`, `전체 노출 ${int(t.impressions)}회 중 검색어가 확인된 노출은 ${int(Math.min(termImp, t.impressions))}회예요.`, "구글이 일부 검색어를 알려 주지 않아요. '어떤 말·문구에 반응했나'의 검색어는 참고로만 보세요.");
+      } else {
+        const hit = [...view.searchTerms].sort((a, b) => b.clicks - a.clicks)[0];
+        add('terms', 'info', 2, `검색어로 전체 노출의 ${pctText(coverage)}를 확인할 수 있어요.`, hit && hit.clicks ? `클릭이 가장 많은 말은 "${clip(hit.label)}"(${int(hit.clicks)}회)예요.` : '아직 클릭이 난 검색어는 없어요.', "클릭이 난 말과 클릭 없는 말을 '어떤 말·문구에 반응했나'에서 비교해 보세요.");
+      }
+    }
+
+    // 5. 기기·시간대 쏠림
+    const devClicks = view.devices.reduce((s, d) => s + d.clicks, 0);
+    if (devClicks >= GOOGLE_DEVICE_MIN_CLICKS) {
+      const top = [...view.devices].sort((a, b) => b.clicks - a.clicks)[0];
+      const share = top.clicks / devClicks;
+      if (share >= GOOGLE_DEVICE_DOMINANT) add('device', 'info', 3, `클릭의 ${pctText(share)}가 ${top.name}에서 나왔어요.`, `${top.name} 클릭 ${int(top.clicks)}회 / 전체 ${int(devClicks)}회.`, top.name === '휴대폰' ? '휴대폰 화면에서 전화·길찾기 버튼이 잘 보이는지 확인해 보세요.' : "기기별 차이는 '클릭은 어디서·언제 오나'에서 확인해 보세요.");
+    }
+    const hourClicks = view.hours.reduce((s, h) => s + h.clicks, 0);
+    if (hourClicks >= GOOGLE_HOUR_MIN_CLICKS) {
+      const peak = view.hours.reduce((best, h) => (h.clicks > best.clicks ? h : best), view.hours[0]);
+      const share = peak.clicks / hourClicks;
+      if (share >= GOOGLE_HOUR_PEAK_SHARE) add('hour', 'info', 2, `클릭은 ${hourWords(peak.hour)}대에 가장 많았어요(전체의 ${pctText(share)}).`, `그 시간대 클릭 ${int(peak.clicks)}회 / 전체 ${int(hourClicks)}회. 아직은 참고만 하세요.`, '이 시간대에 전화·길찾기가 실제로 늘었는지 지켜보세요.');
+    }
+
+    // 6. 문구 비교(같은 종류끼리만, 노출이 모자라면 보류)
+    const cmp = googleAssetCompareView(detail);
+    const judged = cmp.groups.filter((g) => g.comparable).flatMap((g) => g.items.filter((i) => i.verdict === 'high' || i.verdict === 'low').map((i) => ({ ...i, fieldName: g.fieldName })));
+    const comparableGroups = cmp.groups.filter((g) => g.comparable);
+    if (judged.length) {
+      const high = judged.filter((i) => i.verdict === 'high').sort((a, b) => b.impressions - a.impressions)[0];
+      const low = judged.filter((i) => i.verdict === 'low').sort((a, b) => b.impressions - a.impressions)[0];
+      const lines = [];
+      if (high) lines.push(`${high.fieldName} "${clip(high.text)}"의 클릭률은 같은 종류 평균보다 높게 나왔어요(클릭률 ${pctText(high.ctr)}).`);
+      if (low) lines.push(`${low.fieldName} "${clip(low.text)}"의 클릭률은 평균보다 낮게 나왔어요(클릭률 ${pctText(low.ctr)}).`);
+      add('assets', 'info', 4, lines[0], lines.slice(1).join(' ') || `노출 ${int(cmp.minImpressions)}회 이상 쌓인 문구끼리만 비교했어요.`, '아직 참고용이에요. 노출이 더 쌓인 뒤에도 같은 경향이면 문구를 바꿔 보세요.');
+    } else if (comparableGroups.length) {
+      add('assets', 'info', 1, '문구 비교는 아직 판단하기 일러요.', `노출이 ${int(cmp.minImpressions)}회 미만인 문구가 많아요.`, '노출이 더 쌓일 때까지 문구는 그대로 두고 기다려 보세요.');
+    }
+
+    items.sort((a, b) => b.priority - a.priority);
+    return { caution, items: items.slice(0, GOOGLE_INSIGHT_MAX), lowSample: Boolean(caution) };
+  }
+
+  // 묶음 제목 옆에 보여 줄 한 줄 요약(그 묶음에서 가장 중요한 숫자 하나). 값이 없으면 "아직 기록이 없어요".
+  function googleSectionSummaries(detail) {
+    const view = googleDetailView(detail), t = view.totals;
+    const money = (m) => googleMoneyText(detail, m);
+    const empty = '아직 기록이 없어요.';
+    const nets = (Array.isArray(detail?.networks) ? detail.networks : []).filter((n) => n && n.name && gnum(n.clicks) > 0);
+    const netClicks = nets.reduce((s, n) => s + gnum(n.clicks), 0);
+    let where = empty;
+    if (netClicks) { const top = [...nets].sort((a, b) => gnum(b.clicks) - gnum(a.clicks))[0]; where = `클릭 ${netClicks.toLocaleString('ko-KR')}회 중 ${pctText(gnum(top.clicks) / netClicks)}가 ${GOOGLE_NET_SHORT[top.name] || '구분 안 된 곳'}에서 나왔어요.`; }
+    else if (view.summary) where = view.summary;
+    const hit = view.searchTerms.filter((k) => k.clicks > 0).length;
+    let words = empty;
+    if (view.searchTerms.length) words = `검색어 ${view.searchTerms.length.toLocaleString('ko-KR')}개 중 클릭이 난 말은 ${hit.toLocaleString('ko-KR')}개예요.`;
+    else { const texts = googleAssetView(detail).items.filter((i) => i.text).length; if (texts) words = `광고 문구 ${texts.toLocaleString('ko-KR')}개를 쓰고 있어요.`; }
+    const conversion = t.conversions > 0 ? `목표 달성 ${googleConvText(t.conversions)}건, 한 건당 광고비 ${money(t.costMicros / t.conversions)}.` : t.clicks > 0 ? '목표 달성은 아직 0건이에요.' : empty;
+    const n = view.campaigns.length;
+    const campaign = n ? `캠페인 ${n.toLocaleString('ko-KR')}개, 광고비 합계 ${money(t.costMicros)}.` : empty;
+    return { where, words, conversion, campaign };
+  }
+
   // 검색어 정렬: 클릭 많은 순 / 노출 많은 순 / 보였는데 클릭 없는 말. 검색 캠페인의 검색어와 합친다.
   const GOOGLE_TERM_SORTS = [{ value: 'clicks', label: '클릭 많은 순' }, { value: 'impressions', label: '노출 많은 순' }, { value: 'noclick', label: '보였는데 클릭 없음' }];
   function googleTermsView(terms, sort) {
@@ -862,7 +1018,7 @@
   }
 
   return {
-    REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView, googleDetailView, googleRegionView, googleAbView, googleAssetView, googleCombinationView, googleNetworkView, googleConversionView, googleExtraView, googleAudienceView, googleStatusView, googleCampaignView, googleAssetCompareView, googleTermsView, googleRates, googleRegionName, googleFieldName, GOOGLE_AB_TARGET, GOOGLE_TERM_SORTS, GOOGLE_REGION_TILES,
+    REGIONS, EXTRA_REGIONS, DB_REGIONS, PLATFORM_LABELS, SLOT_LABELS, METRIC_LABELS, MIN_SALES_PER_WINDOW, MIN_SAMPLE, CSV_TEMPLATE, rankRegions, previousCovered, periodBuckets, chartEnd, regionPeriods, creativeName, abCompare, abPeriods, naverDetailView, naverRange, dailySeries, daangnDetailView, googleDetailView, googleRegionView, googleAbView, googleAssetView, googleCombinationView, googleNetworkView, googleConversionView, googleExtraView, googleAudienceView, googleStatusView, googleCampaignView, googleAssetCompareView, googleInsights, googleSectionSummaries, GOOGLE_LOW_CLICKS, GOOGLE_LOW_CONVERSIONS, googleTermsView, googleRates, googleRegionName, googleFieldName, GOOGLE_AB_TARGET, GOOGLE_TERM_SORTS, GOOGLE_REGION_TILES,
     platformLabel, slotLabel, addDays, daysBetween, isWeekend, ratio, resolveRange, previousRange, filterRows, summarize, compare, compareCutoffs,
     EVIDENCE_SOURCES, REVIEW_DECISIONS, JOURNAL_MAX_BYTES, journalId, newJournal, validateJournal, journalDigest, importJournal, nextJournalReview,
     directMetrics, groupSummaries, experimentResult, kpiIncremental, slotOfTime, judgeStatus, experimentDailyIncremental, buildInsights, parseAdCsv, rowKey, classifyRows

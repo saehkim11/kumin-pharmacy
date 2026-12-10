@@ -37,19 +37,87 @@ const richDetail = (overrides = {}) => ({
   ageRanges: [], genders: [],
   ...overrides
 });
+// 표본이 충분한 모의 값: 클릭 180회, 목표 달성 8건, 나흘치 예산 비교, 새 캠페인(노출 전).
+const bigDetail = () => richDetail({
+  rows: [1, 2, 3, 4].map((d) => ({ date: `2026-12-0${d}`, campaign: 'Campaign #1', status: 'ENABLED', ...m(300, 45, 150000000, 2) })),
+  hours: [{ name: '9', ...m(100, 20) }, { name: '20', ...m(900, 120, 500000000) }, { name: '21', ...m(200, 40) }],
+  devices: [{ name: 'MOBILE', ...m(1000, 150) }, { name: 'DESKTOP', ...m(200, 30) }],
+  networks: [{ name: 'YOUTUBE', ...m(700, 110, 400000000) }, { name: 'SEARCH', ...m(400, 50) }, { name: 'MAPS', ...m(100, 20) }],
+  conversionsByAction: [{ name: '길찾기', allConversions: 8, conversions: 8 }],
+  extraMetrics: { interactions: 300, phoneCalls: 0, allConversions: 8, viewThroughConversions: 0 },
+  campaignStatus: [{ name: 'Campaign #1', status: 'ENABLED', primaryStatus: 'ELIGIBLE', bidding: 'MAXIMIZE_CONVERSIONS', budgetMicros: 1000000000, channel: 'PERFORMANCE_MAX' }, { name: '새 검색 캠페인', status: 'ENABLED', primaryStatus: 'PENDING', bidding: 'MAXIMIZE_CONVERSIONS', budgetMicros: 1000000000, channel: 'SEARCH' }],
+  assetTexts: [], assets: [], assetPolicy: [], topCombinations: []
+});
 async function shot(page, width, name, selector) {
   if (!process.env.AD_SHOT_DIR) return;
   if (selector) await page.evaluate((q) => document.querySelector(q).scrollIntoView(), selector);
   await page.screenshot({ path: `${process.env.AD_SHOT_DIR}/${name}-${width}.png`, fullPage: false });
 }
 async function noOverflow(page, width, label) { assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}px 가로 넘침: ${label}`); }
-async function loadRich(page, detail) {
+// 자세히 보기 묶음은 기본이 접혀 있으므로, 안쪽 내용을 확인할 때는 모두 연다.
+async function openGroups(page) {
+  await page.evaluate(() => document.querySelectorAll('#adGoogleMore details.ad-ggroup').forEach((d) => { d.open = true; }));
+}
+async function loadRich(page, detail, keepClosed) {
   await page.evaluate((d) => { window.AdApi.fetchGoogleDetail = async () => ({ connected: true, detail: d }); }, detail);
   await page.locator('#adGoogleRetry').click();
   await page.locator('#adGoogleNow').waitFor({ state: 'attached' });
   await page.waitForFunction(() => document.querySelector('#adGoogleKpi .ad-kpi-card'));
+  if (!keepClosed) await openGroups(page);
 }
 async function richChecks(page, width) {
+  // 앞선 확인에서 열어 둔 묶음을 모두 접은 상태로 시작한다(그려 놓고 접은 뒤 다시 그린다).
+  await loadRich(page, richDetail());
+  await page.evaluate(() => document.querySelectorAll('#adGoogleMore details.ad-ggroup').forEach((d) => { d.open = false; }));
+  await page.waitForTimeout(100);
+  await loadRich(page, richDetail(), true);
+  // 핵심 발견 구역: 요약 카드 아래, 지도 위. 자세히 보기는 접힌 채 한 줄 요약만 보인다.
+  const order = await page.evaluate(() => { const y = (q) => document.querySelector(q).getBoundingClientRect().top; return [y('#adGoogleKpi'), y('#adGoogleInsights'), y('#gsec-map'), y('#adGoogleMore')]; });
+  assert.ok(order[0] < order[1] && order[1] < order[2] && order[2] < order[3], '화면 순서: 요약 카드 → 핵심 발견 → 지도 → 자세히 보기');
+  const insText = await page.locator('#adGoogleInsights').innerText();
+  assert.match(insText, /핵심 발견/);
+  assert.match(await page.locator('#adGoogleCaution').innerText(), /표본이 적어요.*클릭 6회/);
+  const cards = await page.locator('#adGoogleInsights .ad-gin').count();
+  assert.ok(cards >= 2 && cards <= 5, `표본이 적어도 근거 있는 발견만 2~5개: ${cards}`);
+  for (let i = 0; i < cards; i++) {
+    const card = page.locator('#adGoogleInsights .ad-gin').nth(i);
+    assert.match(await card.locator('.ad-gin-badge').innerText(), /좋은 소식|확인 필요|참고/);
+    assert.match(await card.locator('.ad-gin-action').innerText(), /^해 볼 것/);
+    assert.ok((await card.locator('.ad-gin-evidence').innerText()).length > 3);
+  }
+  assert.match(insText, /목표 달성|전화 통화/);
+  assert.match(insText, /검색어/);
+  assert.equal(await page.locator('#adGoogleMore details.ad-ggroup').count(), 4);
+  assert.equal(await page.locator('#adGoogleMore details.ad-ggroup[open]').count(), 0, '묶음은 기본이 접힘');
+  const more = await page.locator('#adGoogleMore').innerText();
+  for (const word of ['클릭은 어디서·언제 오나요', '어떤 말·문구에 반응했나요', '목표 달성(전화·길찾기)과 비용은요', '캠페인별로는 어떤가요']) assert.ok(more.includes(word), `묶음 제목: ${word}`);
+  assert.match(await page.locator('#ggrp-where > summary').innerText(), /클릭 \d+회 중 \d+%가/);
+  assert.match(await page.locator('#ggrp-conv > summary').innerText(), /목표 달성 2건/);
+  assert.equal(await page.locator('#adGoogleSearchTerms').isVisible(), false, '접힌 묶음 안의 표는 보이지 않는다');
+  await noOverflow(page, width, '핵심 발견·접힌 묶음');
+  await shot(page, width, 'google-insights', '#adGoogleInsights');
+  await shot(page, width, 'google-groups-closed', '#adGoogleMore');
+  // 묶음을 키보드로 열고, 다시 그려도 연 상태가 유지된다
+  await page.locator('#ggrp-words > summary').focus(); await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#ggrp-words').evaluate((n) => n.open), true);
+  await shot(page, width, 'google-groups-open', '#ggrp-words');
+  await loadRich(page, richDetail(), true);
+  assert.equal(await page.locator('#ggrp-words').evaluate((n) => n.open), true, '연 묶음은 다시 그려도 유지');
+  assert.equal(await page.locator('#ggrp-where').evaluate((n) => n.open), false);
+  await page.locator('#ggrp-words > summary').click();
+  assert.equal(await page.locator('#ggrp-words').evaluate((n) => n.open), false);
+  // 표본이 충분한 경우: 경고 없이 발견이 4~5개 나오고, 단정하지 않는 문장으로 쓰인다.
+  await loadRich(page, bigDetail(), true);
+  assert.equal(await page.locator('#adGoogleCaution').count(), 0, '표본이 충분하면 경고가 없다');
+  const big = page.locator('#adGoogleInsights .ad-gin');
+  const bigCount = await big.count();
+  assert.ok(bigCount >= 4 && bigCount <= 5, `충분한 표본: 발견 4~5개 (${bigCount})`);
+  const bigText = await page.locator('#adGoogleInsights').innerText();
+  assert.match(bigText, /클릭의 \d+%가 .*에서 나왔어요/);
+  assert.match(bigText, /좋은 소식|확인 필요/);
+  assert.doesNotMatch(bigText, /더 좋|이겼|승리|확실히/, '승패를 단정하지 않는다');
+  await noOverflow(page, width, '핵심 발견 5개');
+  await shot(page, width, 'google-insights-big', '#adGoogleInsights');
   await loadRich(page, richDetail());
   const now = await page.locator('#adGoogleNow').innerText();
   for (const word of ['심사 중', '좋음', '1,000원', '전환수 최대화', '13곳', '길찾기']) assert.match(now, new RegExp(word), `상태 줄: ${word}`);
@@ -208,6 +276,7 @@ async function richChecks(page, width) {
       await page.evaluate((data) => { window.AdApi.fetchGoogleDetail = async () => data; }, reply);
       await page.locator('#adGoogleRetry').click();
       await page.getByText('12.5 USD', { exact: true }).first().waitFor();
+      await openGroups(page);
       assert.match(await page.locator('#adGoogleKpi').innerText(), /140회/);
       assert.match(await page.locator('#adGoogleKpi').innerText(), /클릭당 광고비/);
       assert.match(await page.locator('#adGoogleBody').innerText(), /밤 9시대에 가장 많이 보였어요/);
@@ -231,6 +300,7 @@ async function richChecks(page, width) {
       await page.evaluate((data) => { window.AdApi.fetchGoogleDetail = async () => ({ ...data, detail: { ...data.detail, hours: [], weekdays: [], devices: [], keywords: [], searchTerms: [], failed: ['hours', 'keywords'] } }); }, reply);
       await page.locator('#adFilterPeriod button[data-value="30d"]').click();
       await page.getByText('일부 값은 받지 못했어요: 시간대, 키워드').waitFor();
+      await openGroups(page);
       assert.equal(await page.locator('#adGoogleHours').count(), 0);
       assert.equal(await page.locator('#adGoogleWeek').count(), 0);
       assert.equal(await page.locator('#adGoogleKeywords').count(), 0);
