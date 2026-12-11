@@ -7,7 +7,7 @@
 
   const state = {
     loaded: false, loading: false, loadError: false,
-    real: { ads: [], sales: [], experiments: [], daangn: [], changes: [] },
+    real: { ads: [], sales: [], experiments: [], daangn: [], changes: [], kakao: { daily: [], place: [], area: [], age: [], reaction: [], failed: false } },
     filters: { period: '30d', from: '', to: '', platform: 'naver' },
     regionSort: 'clicks', regionTrend: 'impressions', abStart: '', daangn: { sort: 'impressions', all: false }, naver: { connected: false, key: '', loading: false, result: null, request: 0 }, google: { key: '', request: 0, loading: false, result: null }, started: false
   };
@@ -56,14 +56,20 @@
   async function loadReal() {
     state.loading = true; state.loadError = false;
     try {
-      const [ads, attributions, experiments, daangn, changes] = await Promise.all([
+      const [ads, attributions, experiments, daangn, changes, kakaoDaily, kakaoPlace, kakaoArea, kakaoAge, kakaoReaction] = await Promise.all([
         apiAll('ad_performance?select=*&order=perf_date.asc,id.asc'),
         apiAll('sale_ad_attribution?select=sale_id,source_platform,region,confidence,ad_code,sales(sold_at,total_amount,status)&order=sale_id.asc'),
         apiAll('ad_experiments?select=*&order=start_date.desc,id.desc'),
         // 당근 검색어·시간대는 없어도 나머지 화면은 보여야 한다.
         apiAll('daangn_ad_detail?select=perf_date,kind,label,impressions,clicks,spend&order=perf_date.asc,id.asc').catch(() => []),
         // 분석 기록을 못 읽으면 그 칸에서만 알려 준다(null).
-        apiAll('ad_change_log?select=id,change_date,kind,memo&order=change_date.asc,id.asc').catch(() => null)
+        apiAll('ad_change_log?select=id,change_date,kind,memo&order=change_date.asc,id.asc').catch(() => null),
+        // 카카오 표를 못 읽으면(null) 카카오 화면에서만 알린다.
+        apiAll('ad_kakao_daily?select=*&order=perf_date.asc').catch(() => null),
+        apiAll('ad_kakao_place_daily?select=perf_date,place,impressions&order=perf_date.asc').catch(() => []),
+        apiAll('ad_kakao_area_daily?select=perf_date,area,impressions,users&order=perf_date.asc').catch(() => []),
+        apiAll('ad_kakao_age_daily?select=perf_date,gender,age_group,click_share_pct&order=perf_date.asc').catch(() => []),
+        apiAll('ad_kakao_reaction_daily?select=perf_date,kind,share_pct,count_est&order=perf_date.asc').catch(() => [])
       ]);
       const sales = attributions
         .filter((row) => row.sales && row.sales.status !== 'cancelled')
@@ -71,7 +77,7 @@
           sale_date: MessagingCore.toKstDate(row.sales.sold_at), sale_time: MessagingCore.toKstTime(row.sales.sold_at), amount: Number(row.sales.total_amount) || 0,
           platform: row.source_platform, region: row.region || '', confidence: row.confidence, ad_code: row.ad_code || ''
         }));
-      state.real = { ads, sales, experiments, daangn, changes };
+      state.real = { ads, sales, experiments, daangn, changes, kakao: { daily: kakaoDaily || [], place: kakaoPlace, area: kakaoArea, age: kakaoAge, reaction: kakaoReaction, failed: kakaoDaily === null } };
       state.loaded = true;
     } catch { state.loadError = true; }
     state.loading = false;
@@ -94,7 +100,7 @@
   function renderFilters() {
     const f = state.filters;
     makeChips($('#adFilterPeriod'), PERIODS.map(([value, label]) => ({ value, label })), (v) => f.period === v, (v) => { f.period = v; $('#adCustom').hidden = v !== 'custom'; renderAll(); });
-    makeChips($('#adFilterPlatform'), [{ value: 'naver', label: '네이버' }, { value: 'daangn', label: '당근' }, { value: 'google', label: '구글' }], (v) => f.platform === v, (v) => { f.platform = v; renderAll(); });
+    makeChips($('#adFilterPlatform'), [{ value: 'naver', label: '네이버' }, { value: 'daangn', label: '당근' }, { value: 'google', label: '구글' }, { value: 'kakao', label: '카카오' }], (v) => f.platform === v, (v) => { f.platform = v; renderAll(); });
     $('#adCustom').hidden = f.period !== 'custom';
   }
 
@@ -735,6 +741,23 @@
     renderTable(table, ['날짜', '캠페인', '현재 상태', '노출', '클릭', '광고비', '목표 달성'], rows.map((row) => ({ cells: [row.date || '—', row.campaign || '—', statusLabel[row.status] || '확인 필요', fmtInt(Number(row.impressions)), fmtInt(Number(row.clicks)), parts.money(Number(row.costMicros) / 1000000), Number(row.conversions || 0).toLocaleString('ko-KR')] })), '실적이 없어요.');
   }
 
+  // 카카오는 DB에 저장된 값을 그대로 읽어 보여 준다(어제까지, 하루 1번 저장).
+  function renderKakao(ctx) {
+    const status = $('#adKakaoStatus'), kpi = $('#adKakaoKpi'), body = $('#adKakaoBody'), table = $('#adKakaoTable');
+    const k = data().kakao;
+    if (!state.loaded) { status.textContent = '카카오 광고 숫자를 불러오는 중이에요…'; kpi.replaceChildren(); body.replaceChildren(); table.replaceChildren(); return; }
+    if (k.failed) { status.textContent = '카카오 광고 숫자를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.'; kpi.replaceChildren(); body.replaceChildren(); table.replaceChildren(); return; }
+    if (!ctx.range) { status.textContent = '기간을 확인해 주세요.'; kpi.replaceChildren(); body.replaceChildren(); table.replaceChildren(); return; }
+    const view = window.AdKakaoCore.kakaoView(k, ctx.range);
+    const parts = window.AdKakaoView.render({ el, fmtInt, fmtPct, kpiCard }, view);
+    status.textContent = view.hasData
+      ? `선택한 기간의 카카오 광고 실적이에요(${fmtDate(view.days[0].date)} ~ ${fmtDate(view.lastDate)}). 카카오는 어제까지의 숫자만 하루 한 번 저장돼요.`
+      : (k.daily.length ? '선택한 기간에는 저장된 카카오 숫자가 없어요. 카카오는 어제까지의 숫자만 하루 한 번 저장돼요.' : '아직 저장된 카카오 숫자가 없어요. 광고는 12/11에 시작했고, 카카오는 어제 숫자부터 하루 한 번 저장돼요.');
+    kpi.replaceChildren(...parts.kpi);
+    body.replaceChildren(...parts.body);
+    renderTable(table, ['날짜', '노출', '클릭', '반응', '손님', '광고비'], view.days.slice().reverse().map((day) => ({ cells: [fmtDate(day.date), fmtInt(day.impressions), fmtInt(day.clicks), fmtInt(day.reactions), day.users === null ? '—' : fmtInt(day.users), `${Math.round(day.cost).toLocaleString('ko-KR')}원${day.costSource === 'estimated' ? ' (예상)' : ''}`] })), '실적이 없어요.');
+  }
+
   async function loadGoogle(range) {
     const g = state.google; const key = `${range.from}:${range.to}`;
     if (g.key === key) return;
@@ -750,12 +773,17 @@
   function renderAll() {
     if (!$('#adEfficiency')) return;
     const googleSelected = state.filters.platform === 'google';
+    const kakaoSelected = state.filters.platform === 'kakao';
+    $('#adEfficiency').classList.toggle('show-kakao-only', kakaoSelected);
+    $('#adKakaoDetail').hidden = !kakaoSelected;
+    $('#adKakaoBreakdown').hidden = !kakaoSelected;
     $('#adEfficiency').classList.toggle('show-google-only', googleSelected);
     $('#adGoogleDetail').hidden = !googleSelected;
     $('#adEntry').hidden = state.filters.platform !== 'naver';
     $('#adGoogleBreakdown').hidden = !googleSelected;
     renderMode();
     const ctx = buildContext();
+    if (kakaoSelected) { renderKakao(ctx); return; }
     if (googleSelected) {
       if (!ctx.range) { state.google.request += 1; state.google.key = ''; state.google.loading = false; state.google.result = { message: '기간을 확인해 주세요.' }; renderGoogle(); return; }
       if (state.google.key === `${ctx.range.from}:${ctx.range.to}`) renderGoogle();
