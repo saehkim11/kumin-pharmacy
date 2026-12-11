@@ -86,7 +86,7 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
       assert.ok(clicks.every((c) => c === '0'), clicks.join(','));
       await page.click('#adFilterPlatform >> text=네이버');
       assert.ok(!(await page.locator('#adDaangnDetail').isVisible()));
-      await page.click('#adFilterPlatform >> text=둘 다');
+      await page.click('#adFilterPlatform >> text=당근');
     });
 
     await step('필터: 잘못된 기간은 막는다 · 캠페인 표와 직접 입력·CSV 칸은 없다', async () => {
@@ -98,38 +98,7 @@ const kpiText = (page) => page.locator('#adKpi').innerText();
       assert.ok(!(await page.locator('#adCustomWarn').isVisible()));
       await page.click('#adFilterPeriod >> text=최근 30일');
       assert.strictEqual(await page.locator('#adCampaignTable, #adManualForm, #adCsvFile, #adSlotTable, #adPlatformTable, #adFilterRegion').count(), 0);
-      await page.click('#adExperiments > summary');
-    });
-
-    await step('지역 실험: 저장하면 목록에 나오고 비교 지역이 없으면 계산하지 않는다고 알려 준다', async () => {
-      await page.locator('#adExperimentFormWrap summary').click();
-      await page.fill('#adExpName', `${TEST_PREFIX}실험`);
-      await page.fill('#adExpStart', daysAgo(3)); await page.fill('#adExpEnd', daysAgo(-10));
-      await page.click('#adExpTest >> text=하남시');
-      await page.click('#adExpSave');
-      await page.waitForSelector(`#adExperimentList .ad-exp:has-text("${TEST_PREFIX}실험")`, { timeout: 15000 });
-      const card = await page.locator(`#adExperimentList .ad-exp:has-text("${TEST_PREFIX}실험")`).innerText();
-      assert.ok(card.includes('계산하지 않았어요') && card.includes('비교 지역'));
-    });
-    await step('지역 실험: 같은 지역을 집행·비교로 고르면 저장하지 않고, 종료일이 앞서면 막는다', async () => {
-      await page.fill('#adExpName', `${TEST_PREFIX}실험2`);
-      await page.fill('#adExpStart', daysAgo(1)); await page.fill('#adExpEnd', daysAgo(5));
-      await page.click('#adExpTest >> text=하남시'); await page.click('#adExpSave');
-      assert.ok((await page.locator('#adExpWarn').innerText()).includes('종료일'));
-      await page.fill('#adExpEnd', daysAgo(-5));
-      await page.click('#adExpControl >> text=하남시'); await page.click('#adExpSave');
-      assert.ok((await page.locator('#adExpWarn').innerText()).includes('같아요'));
-      const db = await apiJson(page, `ad_experiments?select=id&name=eq.${encodeURIComponent(`${TEST_PREFIX}실험2`)}`);
-      assert.strictEqual(db.body.length, 0);
-    });
-    await step('지역 실험: 상태를 바꾸고, 지울 때는 확인을 거친다', async () => {
-      const card = page.locator(`#adExperimentList .ad-exp:has-text("${TEST_PREFIX}실험")`).first();
-      await card.locator('.msg-choice', { hasText: '진행' }).click();
-      await page.waitForFunction((p) => [...document.querySelectorAll('#adExperimentList .ad-exp')].some((c) => c.textContent.includes(p) && c.querySelector('.ad-badge')?.textContent === '진행'), TEST_PREFIX, { timeout: 15000 });
-      await page.locator(`#adExperimentList .ad-exp:has-text("${TEST_PREFIX}실험")`).first().locator('.ad-danger', { hasText: '실험 지우기' }).click();
-      assert.ok(await page.locator(`#adExperimentList .ad-exp:has-text("${TEST_PREFIX}실험") .ad-confirm`).first().isVisible());
-      await page.locator(`#adExperimentList .ad-exp:has-text("${TEST_PREFIX}실험") .ad-confirm .ad-danger`).first().click();
-      await page.waitForFunction((p) => ![...document.querySelectorAll('#adExperimentList .ad-exp')].some((c) => c.textContent.includes(p)), TEST_PREFIX, { timeout: 15000 });
+      assert.strictEqual(await page.locator('#adExperiments, #adExperimentForm').count(), 0, '지역 실험 화면은 없다');
     });
 
     await step('분석 기록: 저장하면 목록에 나오고, 지울 때는 확인을 거친다', async () => {

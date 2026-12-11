@@ -522,7 +522,7 @@ check('googleNetworkView·conversion·extra·audience·status·terms', () => {
   const nets = Ad.googleNetworkView({ networks: [{ name: 'MAPS', impressions: 30, clicks: 1 }, { name: 'SEARCH', impressions: 70, clicks: 2 }, { name: 'YOUTUBE', impressions: 0 }] });
   assert.deepEqual(nets.map((n) => [n.name, n.share]), [['구글 검색', 0.7], ['구글 지도', 0.3]]);
   const conv = Ad.googleConversionView({ conversionActions: [{ name: 'Local actions - Directions', status: 'ENABLED' }, { name: '옛 목표', status: 'REMOVED' }], conversionsByAction: [] });
-  assert.deepEqual(conv.items.map((i) => [i.name, i.conversions]), [['길찾기', 0]]); assert.equal(conv.onlyOne, true);
+  assert.deepEqual(conv.items.map((i) => [i.name, i.conversions]), [['구글 자체 경로 요청', null]]); assert.equal(conv.onlyOne, true);
   const extra = Ad.googleExtraView({ extraMetrics: { interactions: 5, phoneCalls: 2 } }, { impressions: 100, clicks: 4, costMicros: 8000000, conversions: 2 });
   assert.deepEqual([extra.interactionRate, extra.cpcMicros, extra.costPerConversionMicros, extra.phoneCalls], [0.05, 2000000, 4000000, 2]);
   const none = Ad.googleExtraView({}, { impressions: 0, clicks: 0, costMicros: 0, conversions: 0 });
@@ -530,16 +530,218 @@ check('googleNetworkView·conversion·extra·audience·status·terms', () => {
   assert.deepEqual(Ad.googleAudienceView({ ageRanges: [{ name: 'AGE_RANGE_25_34', impressions: 0 }] }), { ages: [], genders: [] });
   assert.equal(Ad.googleAudienceView({ genders: [{ name: 'FEMALE', impressions: 8, clicks: 1 }] }).genders[0].name, '여성');
   const st = Ad.googleStatusView({ campaignStatus: [{ name: 'C', status: 'ENABLED', primaryStatus: 'PENDING', bidding: 'MAXIMIZE_CONVERSIONS', budgetMicros: 1000000000, channel: 'PERFORMANCE_MAX' }], assetGroupStatus: [{ adStrength: 'EXCELLENT' }], locationSettings: [{ id: '2410' }], conversionActions: [{ name: '길찾기', status: 'ENABLED' }], searchThemes: ['동물약국', ''] });
-  assert.deepEqual([st.adState.label, st.strength, st.bidding, st.budgetMicros, st.wideArea, st.conversions, st.isAuto, st.themes], ['심사 중', '훌륭함', '전환수 최대화', 1000000000, true, ['길찾기'], true, ['동물약국']]);
+  assert.deepEqual([st.adState.label, st.strength, st.bidding, st.budgetMicros, st.wideArea, st.conversions, st.isAuto, st.themes], ['심사 중', '훌륭함', '전환수 최대화', 1000000000, true, ['길찾기 (소개 페이지 지도 보기 클릭)'], true, ['동물약국']]);
   assert.equal(Ad.googleStatusView(null).adState, null);
   const terms = [{ label: 'a', impressions: 10, clicks: 0 }, { label: 'b', impressions: 5, clicks: 2 }, { label: 'c', impressions: 20, clicks: 1 }];
   assert.deepEqual(Ad.googleTermsView(terms, 'clicks').map((t) => t.label), ['b', 'c', 'a']);
   assert.deepEqual(Ad.googleTermsView(terms, 'impressions').map((t) => t.label), ['c', 'a', 'b']);
   assert.deepEqual(Ad.googleTermsView(terms, 'noclick').map((t) => t.label), ['a']);
 });
-check('googleDetailView: 검색 캠페인 검색어와 자동 최적화 검색어를 합친다', () => {
+check('googleDetailView: 두 검색어 보고서가 겹칠 수 있어 한 곳만 쓴다', () => {
   const v = Ad.googleDetailView({ rows: [], searchTerms: [{ name: '약', impressions: 2, clicks: 1 }], campaignSearchTerms: [{ name: '약', impressions: 3, clicks: 0 }, { name: '강아지', impressions: 1 }] });
-  assert.deepEqual(v.searchTerms.map((t) => [t.label, t.impressions, t.clicks]), [['약', 5, 1], ['강아지', 1, 0]]);
+  assert.deepEqual(v.searchTerms.map((t) => [t.label, t.impressions, t.clicks]), [['약', 2, 1]]);
+  const fallback = Ad.googleDetailView({ rows: [], searchTerms: [], campaignSearchTerms: [{ name: '강아지', impressions: 1 }] });
+  assert.deepEqual(fallback.searchTerms.map((t) => [t.label, t.impressions]), [['강아지', 1]]);
+});
+
+check('googleCampaignView: 실적 없는 새 캠페인도 줄이 남고, 상태·종류가 붙는다', () => {
+  const detail = {
+    campaignStatus: [{ name: 'Campaign #1', status: 'ENABLED', primaryStatus: 'LEARNING', channel: 'PERFORMANCE_MAX', bidding: 'MAXIMIZE_CONVERSIONS', budgetMicros: 1000000000 }, { name: '검색 테스트', status: 'ENABLED', primaryStatus: 'PENDING', channel: 'SEARCH', bidding: 'MAXIMIZE_CONVERSIONS', budgetMicros: 1000000000 }, { name: '옛 캠페인', status: 'REMOVED', channel: 'SEARCH' }],
+    rows: [{ date: '2026-12-09', campaign: 'Campaign #1', impressions: 300, clicks: 12, costMicros: 1200000000, conversions: 1 }, { date: '2026-12-10', campaign: 'Campaign #1', impressions: 100, clicks: 6, costMicros: 600000000, conversions: 0 }]
+  };
+  const v = Ad.googleCampaignView(detail);
+  assert.equal(v.comparable, true);
+  assert.deepEqual(v.campaigns.map((c) => [c.name, c.type, c.state.label, c.started]), [['Campaign #1', '자동 최적화(PMax)', '광고 중(맞추는 중)', true], ['검색 테스트', '검색 광고', '심사 중', false]]);
+  assert.deepEqual([v.campaigns[0].impressions, v.campaigns[0].clicks, v.campaigns[0].costMicros, v.campaigns[0].conversions], [400, 18, 1800000000, 1]);
+  assert.equal(v.campaigns[0].ctr, 18 / 400);
+  assert.deepEqual([v.campaigns[1].impressions, v.campaigns[1].ctr, v.campaigns[1].cpcMicros], [0, null, null]);
+  assert.equal(Ad.googleCampaignView({ campaignStatus: [detail.campaignStatus[0]], rows: detail.rows }).comparable, false);
+  assert.deepEqual(Ad.googleCampaignView({}).campaigns, []);
+  assert.equal(Ad.googleStatusView(detail).campaigns.length, 2);
+});
+
+check('googleAssetCompareView: 종류별로 묶고 평균 대비로만 평가하며, 적은 노출·업체 이름·글자 없는 소재는 비교하지 않는다', () => {
+  const t = (field, text) => ({ group: 'g', field, text, status: 'ENABLED' });
+  const s = (field, text, impressions, clicks) => ({ group: 'g', field, text, impressions, clicks, costMicros: 0 });
+  const detail = {
+    assetTexts: [t('HEADLINE', 'A'), t('HEADLINE', 'B'), t('HEADLINE', 'C'), t('BUSINESS_NAME', '병원'), t('DESCRIPTION', 'D1'), t('MARKETING_IMAGE', '')],
+    assets: [s('HEADLINE', 'A', 200, 14), s('HEADLINE', 'B', 100, 2), s('HEADLINE', 'C', 20, 1), s('BUSINESS_NAME', '병원', 300, 18), s('DESCRIPTION', 'D1', 100, 5), s('MARKETING_IMAGE', '', 50, 4)]
+  };
+  const v = Ad.googleAssetCompareView(detail);
+  assert.deepEqual(v.groups.map((g) => [g.field, g.comparable]), [['HEADLINE', true], ['DESCRIPTION', false], ['BUSINESS_NAME', false]]);
+  const head = v.groups[0];
+  assert.deepEqual([head.impressions, head.clicks], [320, 17]);
+  assert.deepEqual(head.items.map((i) => [i.text, i.verdict]), [['A', 'high'], ['B', 'low'], ['C', 'few']]);
+  assert.equal(head.items[0].share, 200 / 320);
+  assert.equal(v.groups[1].items[0].verdict, '');
+  assert.equal(v.groups[2].items[0].verdict, '');
+  assert.equal(v.minImpressions, 50);
+  assert.deepEqual(Ad.googleAssetCompareView({}).groups, []);
+});
+
+// ---------- 구글 핵심 발견 ----------
+const gm = (impressions, clicks = 0, costMicros = 0, conversions = 0) => ({ impressions, clicks, costMicros, conversions });
+const gRows = (n, per) => Array.from({ length: n }, (_, i) => ({ date: `2026-12-0${i + 1}`, campaign: 'C1', status: 'ENABLED', ...per }));
+const gBase = (o = {}) => ({ currencyCode: 'KRW', rows: gRows(4, gm(300, 45, 150000000, 2)), hours: [], devices: [], networks: [], searchTerms: [], campaignStatus: [{ name: 'C1', status: 'ENABLED', primaryStatus: 'ELIGIBLE', budgetMicros: 1000000000, channel: 'SEARCH' }], ...o });
+const ids = (v) => v.items.map((i) => i.id);
+check('googleInsights: 데이터가 없으면 경고도 발견도 없다', () => {
+  assert.deepEqual(Ad.googleInsights(null), { caution: '', items: [], lowSample: false });
+  assert.deepEqual(Ad.googleInsights({ rows: [] }).items, []);
+  assert.equal(Ad.googleInsights({ rows: [] }).caution, '');
+});
+check('googleInsights: 표본이 적으면(클릭<100 또는 전환<5) 경고 한 줄이 나오고, 충분하면 없다', () => {
+  const small = Ad.googleInsights(gBase({ rows: gRows(2, gm(100, 3, 1000000, 0)) }));
+  assert.match(small.caution, /표본이 적어요.*클릭 6회/);
+  assert.equal(small.lowSample, true);
+  assert.equal(Ad.googleInsights(gBase({ rows: gRows(4, gm(300, 20, 1, 1)) })).lowSample, true, '클릭 80·전환 4');
+  assert.equal(Ad.googleInsights(gBase()).caution, '', '클릭 180·전환 8');
+  assert.equal(Ad.GOOGLE_LOW_CLICKS, 100); assert.equal(Ad.GOOGLE_LOW_CONVERSIONS, 5);
+});
+check('googleInsights: 전환 없음/있음, 전화 0건, 건당 광고비', () => {
+  const none = Ad.googleInsights(gBase({ rows: gRows(2, gm(100, 20, 10000000, 0)) }));
+  const c0 = none.items.find((i) => i.id === 'conversion');
+  assert.equal(c0.tone, 'check'); assert.match(c0.title, /클릭 40회.*0건/);
+  const ok = Ad.googleInsights(gBase({ conversionsByAction: [{ name: '길찾기', conversions: 8 }], conversionActions: [{ name: '길찾기', status: 'ENABLED' }], extraMetrics: { phoneCalls: 0, interactions: 5 } }));
+  const c1 = ok.items.find((i) => i.id === 'conversion');
+  assert.equal(c1.tone, 'good'); assert.match(c1.title, /전화 통화는 0건.*길찾기 8건/);
+  assert.match(c1.evidence, /4\.4%.*75원/); // 8/180클릭, 광고비 600원/8건
+  assert.equal(Ad.googleInsights(gBase({ rows: gRows(1, gm(50, 0, 0, 0)) })).items.find((i) => i.id === 'conversion'), undefined, '클릭 0이면 전환 발견 없음');
+});
+check('googleInsights: 클릭이 나온 곳 — 표본(10회 미만)이면 생략, 검색·지도는 참고, 그 밖은 확인 필요', () => {
+  assert.equal(ids(Ad.googleInsights(gBase({ networks: [{ name: 'SEARCH', ...gm(100, 9) }] }))).includes('network'), false);
+  const yt = Ad.googleInsights(gBase({ networks: [{ name: 'YOUTUBE', ...gm(700, 110, 400000000) }, { name: 'SEARCH', ...gm(400, 50) }, { name: 'MAPS', ...gm(100, 20) }] })).items.find((i) => i.id === 'network');
+  assert.match(yt.title, /클릭의 61%가 유튜브에서 나왔어요/); assert.equal(yt.tone, 'check');
+  const se = Ad.googleInsights(gBase({ networks: [{ name: 'SEARCH', ...gm(400, 50) }, { name: 'MAPS', ...gm(100, 20) }] })).items.find((i) => i.id === 'network');
+  assert.match(se.title, /71%가 구글 검색/); assert.equal(se.tone, 'info');
+  const split = Ad.googleInsights(gBase({ networks: [{ name: 'SEARCH', ...gm(1, 40) }, { name: 'MAPS', ...gm(1, 35) }, { name: 'YOUTUBE', ...gm(1, 25) }] })).items.find((i) => i.id === 'network');
+  assert.match(split.title, /여러 곳에 나뉘어/);
+});
+check('googleInsights: 노출 전 캠페인과 예산 대비', () => {
+  const two = Ad.googleInsights(gBase({ campaignStatus: [{ name: 'C1', status: 'ENABLED', primaryStatus: 'ELIGIBLE', budgetMicros: 1000000000, channel: 'SEARCH' }, { name: '새 캠페인', status: 'ENABLED', primaryStatus: 'PENDING', budgetMicros: 1000000000, channel: 'PERFORMANCE_MAX' }] }));
+  const idle = two.items.find((i) => i.id === 'idle'); assert.match(idle.title, /"새 캠페인".*아직 광고가 나가지 않았어요/); assert.match(idle.evidence, /심사 중/);
+  assert.match(two.items.find((i) => i.id === 'budget').title, /하루 예산 1,000원 중/);
+  const low = Ad.googleInsights(gBase()).items.find((i) => i.id === 'budget'); // 하루 150,000,000micros=150원 / 1,000원
+  assert.equal(low.tone, 'check'); assert.match(low.title, /하루 예산 1,000원 중 하루 평균 150원\(15%\)/);
+  const high = Ad.googleInsights(gBase({ rows: gRows(4, gm(300, 45, 950000000, 2)) })).items.find((i) => i.id === 'budget');
+  assert.equal(high.tone, 'info'); assert.match(high.title, /95%/);
+  assert.equal(ids(Ad.googleInsights(gBase({ rows: gRows(2, gm(300, 45, 150000000, 2)) }))).includes('budget'), false, '2일치로는 예산 대비를 보지 않는다');
+  assert.equal(ids(Ad.googleInsights(gBase({ rows: gRows(4, gm(300, 45, 600000000, 2)) }))).includes('budget'), false, '50~90%는 말하지 않는다');
+});
+check('googleInsights: 검색어 설명력', () => {
+  const low = Ad.googleInsights(gBase({ searchTerms: [{ name: '강아지 약', ...gm(100, 3) }] })).items.find((i) => i.id === 'terms');
+  assert.match(low.title, /8%뿐이에요.*클릭 이유를 알 수 없어요/); assert.match(low.evidence, /1,200회 중.*100회/);
+  const mid = Ad.googleInsights(gBase({ searchTerms: [{ name: '강아지 약', ...gm(1000, 30) }] })).items.find((i) => i.id === 'terms');
+  assert.match(mid.title, /83%/); assert.match(mid.evidence, /"강아지 약"\(30회\)/);
+  assert.equal(ids(Ad.googleInsights({ ...gBase(), searchTerms: undefined })).includes('terms'), false, '검색어 목록을 못 받으면 말하지 않는다');
+  assert.equal(ids(Ad.googleInsights(gBase({ rows: gRows(1, gm(90, 40, 1, 1)) }))).includes('terms'), false, '노출 100회 미만');
+});
+check('googleInsights: 기기·시간대는 표본이 적으면 단정하지 않는다', () => {
+  assert.equal(ids(Ad.googleInsights(gBase({ devices: [{ name: 'MOBILE', ...gm(100, 15) }, { name: 'DESKTOP', ...gm(10, 2) }], hours: [{ name: '20', ...gm(100, 15) }, { name: '9', ...gm(10, 3) }] }))).some((i) => ['device', 'hour'].includes(i)), false);
+  const v = Ad.googleInsights(gBase({ devices: [{ name: 'MOBILE', ...gm(1000, 150) }, { name: 'DESKTOP', ...gm(200, 30) }], hours: [{ name: '20', ...gm(900, 120) }, { name: '9', ...gm(100, 20) }, { name: '21', ...gm(200, 40) }] }));
+  assert.match(v.items.find((i) => i.id === 'device').title, /83%가 휴대폰/);
+  assert.match(v.items.find((i) => i.id === 'hour').title, /저녁 8시대.*67%/);
+  const flat = Ad.googleInsights(gBase({ hours: Array.from({ length: 10 }, (_, h) => ({ name: String(h), ...gm(10, 5) })), devices: [{ name: 'MOBILE', ...gm(10, 10) }, { name: 'DESKTOP', ...gm(10, 10) }] }));
+  assert.equal(ids(flat).some((i) => ['device', 'hour'].includes(i)), false, '고르게 퍼지면 쏠림 아님');
+});
+check('googleInsights: 문구 비교는 같은 종류끼리·노출이 모자라면 보류, 승패를 단정하지 않는다', () => {
+  const tx = (text) => ({ group: 'g', field: 'HEADLINE', text, status: 'ENABLED' });
+  const st = (text, i, c) => ({ group: 'g', field: 'HEADLINE', text, status: 'ENABLED', ...gm(i, c) });
+  const v = Ad.googleInsights(gBase({ assetTexts: [tx('굽은다리역 동물병원'), tx('구민동물병원'), tx('새 제목')], assets: [st('굽은다리역 동물병원', 244, 14), st('구민동물병원', 100, 2), st('새 제목', 10, 0)] }));
+  const a = v.items.find((i) => i.id === 'assets');
+  assert.match(a.title, /제목 "굽은다리역 동물병원"의 클릭률은 .*평균보다 높게 나왔어요/); assert.match(a.evidence, /"구민동물병원".*낮게/); assert.match(a.action, /참고용/);
+  assert.doesNotMatch(JSON.stringify(a), /더 좋|이겼|승리/);
+  const few = Ad.googleInsights(gBase({ assetTexts: [tx('가'), tx('나')], assets: [st('가', 10, 1), st('나', 20, 0)] })).items.find((i) => i.id === 'assets');
+  assert.match(few.title, /아직 판단하기 일러요/);
+  assert.equal(ids(Ad.googleInsights(gBase({ assetTexts: [tx('하나')], assets: [st('하나', 500, 20)] }))).includes('assets'), false, '비교할 문구가 하나뿐');
+});
+check('googleInsights: 최대 5개, 중요도 순(확인 필요가 앞), 모든 카드에 결론·근거·조치·표시', () => {
+  const big = gBase({ networks: [{ name: 'YOUTUBE', ...gm(700, 110, 400000000) }, { name: 'SEARCH', ...gm(400, 50) }], devices: [{ name: 'MOBILE', ...gm(1000, 150) }, { name: 'DESKTOP', ...gm(200, 30) }], hours: [{ name: '20', ...gm(900, 120) }, { name: '9', ...gm(100, 20) }], searchTerms: [{ name: 'a', ...gm(1000, 30) }], campaignStatus: [{ name: 'C1', status: 'ENABLED', primaryStatus: 'ELIGIBLE', budgetMicros: 1000000000 }, { name: 'N', status: 'ENABLED', primaryStatus: 'PENDING', budgetMicros: 1000000000 }] });
+  const v = Ad.googleInsights(big);
+  assert.ok(v.items.length <= 5 && v.items.length >= 4);
+  for (let i = 1; i < v.items.length; i++) assert.ok(v.items[i - 1].priority >= v.items[i].priority);
+  v.items.forEach((x) => { assert.ok(x.title && x.evidence && x.action); assert.ok(['좋은 소식', '확인 필요', '참고'].includes(x.toneLabel)); });
+});
+check('googleSectionSummaries: 묶음마다 한 줄 요약, 값이 없으면 기록 없음', () => {
+  const s = Ad.googleSectionSummaries(gBase({ networks: [{ name: 'MAPS', ...gm(100, 20) }, { name: 'SEARCH', ...gm(400, 60) }], searchTerms: [{ name: 'a', ...gm(10, 1) }, { name: 'b', ...gm(10, 0) }], conversionsByAction: [{ name: '길찾기', conversions: 8 }] }));
+  assert.match(s.where, /클릭 80회 중 75%가 구글 검색/); assert.match(s.words, /검색어 2개 중 클릭이 난 말은 1개/);
+  assert.match(s.conversion, /목표 달성 8건, 한 건당 광고비 75원/); assert.match(s.campaign, /캠페인 1개, 광고비 합계 600원/);
+  const e = Ad.googleSectionSummaries(null);
+  assert.equal(e.where, '아직 기록이 없어요.'); assert.equal(e.conversion, '아직 기록이 없어요.');
+});
+
+check('googleNetworkConversionView: 곳별 전환 수와 종류, 서버가 안 준 경우는 known=false', () => {
+  const nets = [{ name: 'YOUTUBE', ...gm(1336, 54, 5376000000, 2) }, { name: 'SEARCH', ...gm(40, 1, 63000000, 0) }, { name: 'MAPS', ...gm(64, 1, 52000000, 0) }];
+  const v = Ad.googleNetworkConversionView({ networks: nets, networkConversions: [{ network: 'YOUTUBE', name: '길찾기', conversions: 2, allConversions: 2 }] });
+  assert.equal(v.known, true);
+  assert.deepEqual(v.items.map((i) => [i.key, i.clicks, i.conversions]), [['YOUTUBE', 54, 2], ['SEARCH', 1, 0], ['MAPS', 1, 0]]);
+  const yt = v.items[0];
+  assert.equal(yt.rate, 2 / 54);
+  assert.equal(yt.perConvMicros, 5376000000 / 2);
+  assert.deepEqual(yt.actions, [{ name: '길찾기', conversions: 2 }]);
+  assert.deepEqual([v.totalConversions, v.totalClicks], [2, 56]);
+  // 전환 수 칸이 없는 옛 서버 응답이면 0건으로 오해하지 않는다
+  assert.equal(Ad.googleNetworkConversionView({ networks: [{ name: 'YOUTUBE', impressions: 10, clicks: 3 }] }).known, false);
+  assert.equal(Ad.googleNetworkConversionView({ networks: nets, failed: ['networks'] }).known, false);
+  assert.equal(Ad.googleNetworkConversionView({}).known, false);
+  // 곳별 전환 종류 조회만 실패하면 종류 없이 건수만 보인다
+  assert.deepEqual(Ad.googleNetworkConversionView({ networks: nets, networkConversions: [], failed: ['networkConversions'] }).items[0].actions, []);
+});
+check('googleInsights: 목표 달성이 나온 곳 — 전부 한 곳이면 그렇게 말하고, 건수가 적으면 우연 경고, 전환 정보가 없으면 만들지 않는다', () => {
+  const nets = (yt, se) => [{ name: 'YOUTUBE', ...gm(700, 110, 400000000, yt) }, { name: 'SEARCH', ...gm(400, 50, 0, se) }];
+  const one = Ad.googleInsights(gBase({ networks: nets(2, 0), networkConversions: [{ network: 'YOUTUBE', name: '길찾기', conversions: 2, allConversions: 2 }] })).items.find((i) => i.id === 'netconv');
+  assert.match(one.title, /목표 달성 \d+건은 모두 유튜브에서 나왔어요/);
+  assert.match(one.evidence, /유튜브 클릭 110회 중 2건\(길찾기 2건\), 클릭 대비 1.8%/);
+  assert.match(one.action, /건수가 적어요/); assert.equal(one.tone, 'info');
+  const two = Ad.googleInsights(gBase({ networks: nets(6, 3) })).items.find((i) => i.id === 'netconv');
+  assert.match(two.title, /유튜브 6건, 구글 검색 3건/); assert.match(two.action, /계속 나가는지/);
+  assert.equal(ids(Ad.googleInsights(gBase({ networks: nets(0, 0) }))).includes('netconv'), false);
+  assert.equal(ids(Ad.googleInsights(gBase({ networks: [{ name: 'YOUTUBE', impressions: 700, clicks: 110, costMicros: 1 }] }))).includes('netconv'), false);
+  // 최대 5개 제한과 중요도 순서(목표 달성 → 나온 곳 → 클릭 출처)
+  const order = ids(Ad.googleInsights(gBase({ networks: nets(2, 0) })));
+  assert.ok(order.indexOf('conversion') < order.indexOf('netconv') || !order.includes('conversion'));
+  if (order.includes('network')) assert.ok(order.indexOf('netconv') < order.indexOf('network'));
+});
+check('googleSectionSummaries: 클릭 출처 줄에 목표 달성이 난 곳이 붙는다', () => {
+  const s = Ad.googleSectionSummaries(gBase({ networks: [{ name: 'YOUTUBE', ...gm(700, 110, 0, 2) }, { name: 'SEARCH', ...gm(400, 50, 0, 0) }] }));
+  assert.match(s.where, /69%가 유튜브에서 나왔어요\. 목표 달성 \d+건은 모두 유튜브에서 나왔어요\./);
+  assert.doesNotMatch(Ad.googleSectionSummaries(gBase({ networks: [{ name: 'YOUTUBE', ...gm(700, 110, 0, 0) }] })).where, /목표 달성/);
+});
+
+check('googleSectionSummaries: 노출 전 새 캠페인도 캠페인 수에 센다', () => {
+  const rows = gRows(2, gm(100, 5, 500000000, 0)).map((r) => ({ ...r, campaign: 'C1' }));
+  const s = Ad.googleSectionSummaries(gBase({ rows, campaignStatus: [{ name: 'C1', status: 'ENABLED', primaryStatus: 'LEARNING', channel: 'PERFORMANCE_MAX', budgetMicros: 1000000000 }, { name: '검색 테스트', status: 'ENABLED', primaryStatus: 'PENDING', channel: 'SEARCH', budgetMicros: 1000000000 }] }));
+  assert.match(s.campaign, /^캠페인 2개, 광고비 합계/);
+});
+
+check('googleAbTestView: 대기→진행→판단 가능, 새 안 첫 노출일부터 같은 날짜 범위로 비교, 승패를 단정하지 않는다', () => {
+  const st = [{ name: 'A캠페인', status: 'ENABLED', primaryStatus: 'LEARNING', channel: 'PERFORMANCE_MAX', budgetMicros: 1000000000 }, { name: 'B검색', status: 'ENABLED', primaryStatus: 'LEARNING', channel: 'SEARCH', budgetMicros: 1000000000 }];
+  const row = (date, campaign, imp, clk, cost, conv) => ({ date, campaign, impressions: imp, clicks: clk, costMicros: cost, conversions: conv });
+  // 대기: B안 노출 없음
+  const waiting = Ad.googleAbTestView({ campaignStatus: st, rows: [row('2026-12-09', 'A캠페인', 100, 5, 500000000, 1), row('2026-12-10', 'A캠페인', 100, 5, 500000000, 0)] });
+  assert.deepEqual([waiting.ready, waiting.status, waiting.start, waiting.b.started], [true, 'waiting', null, false]);
+  assert.match(waiting.message, /B안\(검색 광고\)은 아직 광고가 나가지 않았어요/);
+  assert.deepEqual([waiting.a.impressions, waiting.a.clicks], [200, 10]);
+  assert.deepEqual([waiting.a.label, waiting.b.label], ['A', 'B']);
+  // 진행: B가 12/10에 처음 노출 → A도 12/10 이후만 센다(같은 날짜 범위)
+  const running = Ad.googleAbTestView({ campaignStatus: st, rows: [row('2026-12-09', 'A캠페인', 100, 5, 500000000, 1), row('2026-12-10', 'A캠페인', 100, 4, 400000000, 0), row('2026-12-10', 'B검색', 20, 2, 100000000, 1)] });
+  assert.deepEqual([running.status, running.start, running.days, running.reviewDate], ['running', '2026-12-10', 1, '2026-12-23']);
+  assert.deepEqual([running.a.impressions, running.a.clicks, running.b.impressions, running.b.clicks], [100, 4, 20, 2], 'A안도 B안 첫 노출일 이후만');
+  assert.equal(running.b.perConvMicros, 100000000);
+  assert.match(running.message, /비교 1일째예요\(12\/10부터\)[\s\S]*A안 4회, B안 2회[\s\S]*12\/23/);
+  // 판단 가능: 14일 이상 + 두 안 모두 클릭 30회 이상
+  const days = Array.from({ length: 15 }, (_, i) => `2026-12-${String(10 + i).padStart(2, '0')}`);
+  const full = Ad.googleAbTestView({ campaignStatus: st, rows: days.flatMap((d) => [row(d, 'A캠페인', 100, 3, 100000000, 0), row(d, 'B검색', 50, 3, 50000000, 0)]) });
+  assert.equal(full.status, 'ready'); assert.match(full.message, /판단할 수 있는 기간/);
+  assert.doesNotMatch(full.message, /이겼|더 좋/);
+  // 기간이 충분해도 한쪽 클릭이 모자라면 계속 진행 중
+  const fewClicks = Ad.googleAbTestView({ campaignStatus: st, rows: days.flatMap((d, i) => [row(d, 'A캠페인', 100, 3, 1, 0), row(d, 'B검색', 50, i === 0 ? 5 : 0, 1, 0)]) });
+  assert.equal(fewClicks.status, 'running');
+  // 캠페인이 하나뿐이면 만들지 않는다
+  assert.equal(Ad.googleAbTestView({ campaignStatus: [st[0]], rows: [] }).ready, false);
+  assert.equal(Ad.googleAbTestView({}).ready, false);
+  // PMax·검색 쌍이 아니어도 앞의 두 캠페인으로 비교
+  const other = Ad.googleAbTestView({ campaignStatus: [{ name: 'X', status: 'ENABLED', channel: 'SEARCH' }, { name: 'Y', status: 'ENABLED', channel: 'SEARCH' }], rows: [] });
+  assert.deepEqual([other.ready, other.a.name, other.b.name], [true, 'X', 'Y']);
 });
 
 console.log(`ad-core: ${count}개 통과`);

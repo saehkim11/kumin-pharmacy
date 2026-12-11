@@ -39,6 +39,13 @@ const { fetchGoogleDetail } = require('../ad-api.js');
   assert.deepEqual(regions.map((r) => [r.id, r.impressions]), [['9196331', 0], ['9195713', 7]]);
   assert.deepEqual(mapExtra('campaignSearchTerms', [{ results: [{ campaignSearchTermView: { searchTerm: '강아지 약' }, metrics: m(3) }, { campaignSearchTermView: { searchTerm: '강아지 약' }, metrics: m(2) }, { metrics: m(9) }] }]).map((t) => [t.name, t.impressions]), [['강아지 약', 5]]);
   assert.equal(mapExtra('networks', [{ results: [{ segments: { adNetworkType: 'MAPS' }, metrics: m(4) }] }])[0].name, 'MAPS');
+  // 광고가 나간 곳별 전환 수와, 곳×전환 종류(0건·이름 없는 줄은 뺀다)
+  const yt = (conversions, clicks = 4) => ({ segments: { adNetworkType: 'YOUTUBE' }, metrics: { impressions: '10', clicks: String(clicks), costMicros: '800000', conversions } });
+  assert.deepEqual(mapExtra('networks', [{ results: [yt(1), yt(0, 1)] }]).map((n) => [n.name, n.clicks, n.conversions]), [['YOUTUBE', 5, 1]]);
+  const act = (network, name, conversions) => ({ segments: { adNetworkType: network, conversionActionName: name }, metrics: { conversions, allConversions: conversions } });
+  assert.deepEqual(mapExtra('networkConversions', [{ results: [act('YOUTUBE', '길찾기', 1), act('YOUTUBE', '길찾기', 1), act('MAPS', '전화 문의', 0), act('MAPS', '', 1)] }]), [{ network: 'YOUTUBE', name: '길찾기', conversions: 2, allConversions: 2 }]);
+  assert.equal(EXTRA_KINDS.includes('networkConversions'), true);
+  assert.match(makeExtraQueries('2026-12-01', '2026-12-02').networkConversions, /^SELECT segments\.ad_network_type, segments\.conversion_action_name/);
   const groups = mapExtra('assetGroups', [{ results: [{ assetGroup: { id: '5', name: '1번째 애셋 그룹', adStrength: 'POOR' }, metrics: m(0) }] }]);
   assert.deepEqual([groups[0].id, groups[0].name, groups[0].adStrength], ['5', '1번째 애셋 그룹', 'POOR']);
   const assets = mapExtra('assets', [{ results: [{ assetGroup: { name: 'G' }, assetGroupAsset: { fieldType: 'HEADLINE', status: 'ENABLED' }, asset: { textAsset: { text: '제목' } }, metrics: m(3) }, { assetGroup: { name: 'G' }, assetGroupAsset: { fieldType: 'HEADLINE', status: 'ENABLED' }, asset: { textAsset: { text: '제목' } }, metrics: m(2) }] }]);
