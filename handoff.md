@@ -41,6 +41,14 @@ GitHub Pages(`https://saehkim11.github.io/kumin-pharmacy/`)에 배포 완료(두
 - 구글 캘린더 일정: **12/14** "광고 1차 결과 검토(당근 A/B·구글)", **12/24** "광고 2주 비교·개선 카피 제안(PMax vs 검색)". 검색 캠페인 게재 시작일이 정해지면 12/24 일정을 그 날짜+13일로 옮긴다(캘린더 id 12/14: `8oiji458outpmlicpsid2j39h4`, 12/24: `2gduujsegia5uhslejpgg9t9tk`).
 - 개선 카피 제안 절차(요청 시): DB에서 문구·검색어·곳별 성과를 읽어 가설+새 카피 후보+검증 기준을 제안 → 승인 후 구글은 API로 적용(당근·네이버는 사장님이 직접 입력) → `ad_change_log` 기록. 광고 전문 서브에이전트에 교정을 맡기고 오케스트레이터가 금지어(가격·합리·저렴·약국·약사·최고·전문 등)를 검수한다.
 
+## 4-1. 카카오 "우리매장 알리기" (2026-12-11 추가, 로컬 커밋만 — push·배포 전)
+- **광고 상태**: 12/11 시작, 하루 1,000원, 노출 1회 0.5원(부가세 별도), 지면 카카오톡(더보기 탭 하단)·카카오맵, 6개 동, 소재 4개, 종료일 없음. 공식 보고서 API 없음(모먼트 광고계정 0개). 관리는 `ezad.kakao.com`(모바일 웹 전용).
+- **화면 읽는 법**: ego-lite에 카카오 로그인 → `ego-browser`(경로 `C:Program FilesCitro Labsego liteApplication<실행 중 버전>ego-browser.exe`, 샌드박스 밖 실행 필요, PATH에 없음)로 탭에 모바일 에뮬레이션(`Emulation.setUserAgentOverride`·`setDeviceMetricsOverride mobile`) 설정 후 `https://ezad.kakao.com/dsp-home` → "내 광고" → "광고 성과 자세히보기"(`/ad-target/52578/campaign/46821/store/performance`). 성과는 **어제까지만**, 광고 시작 하루 뒤부터 조회 가능. 읽기만 하고 `광고 시작하기`·수정·캐시 충전은 누르지 않는다. 스크립트는 `.mjs` 파일로 써서 `-e "await import('file:///...')"`로 실행(PowerShell 인용 문제).
+- **저장**: 표 5개(`ad_kakao_daily/place_daily/area_daily/age_daily/reaction_daily`, `db/45_ad_kakao_daily.sql`, 적용 완료) + 저장 함수 `ad_cron_upsert_kakao(p_daily,p_place,p_area,p_age,p_reaction)`(service_role 전용). 값은 "어제 하루" 기준, 성연령·반응 종류는 카카오가 비율만 줌(비율+환산 건수). 광고비는 노출×0.5 예상(`cost_source=estimated`), 화면 값이면 `screen`. **수집은 자동이 아니다** — 사람이(또는 모델이) 화면을 읽어 Supabase MCP `execute_sql`로 함수를 부른다.
+- **화면**: 광고 효율 > 매체 칩 "카카오"(`ad-kakao-core.js` 계산, `ad-kakao-view.js` 그리기, `ad-view.js`의 `renderKakao`). 표 5개를 관리자 권한으로 직접 읽는다. A/B·지도는 없음. 시험: `node tests/ad-kakao-core.test.cjs`(13), `node tests/ad-kakao-ui.test.cjs`(1440/768/390).
+- **아직 못 한 일**: ① 실제 성과 화면을 한 번도 읽지 못함(12/12부터 조회 가능) → 읽는 스크립트·저장 호출 확정, 칸 이름·광고비(부가세 포함 여부)·소재별 수치 유무 확인 ② 확인 뒤 필요하면 소재별/업종 평균 클릭률 표 추가 ③ 자동 수집 여부 결정(ego-lite가 켜져 있어야 함) ④ ERP 광고 변경 기록(`ad_change_log`)에 12/11 카카오 광고 시작 기록 여부(사장님이 직접 켰음, 미기록).
+- **사용자 계획**: 카카오까지 데이터가 모이면 네 채널 정보를 취합해, A/B가 가능한 채널에서 개선을 반복(RSI 방식)해 간다. 카카오는 A/B 비교 대상이 없어 지금은 관찰용.
+
 ## 5. 남은 일
 1. **관리자 화면 확인 요청 결과 대기**(구글 곳별 목표 달성·A/B 구역이 실제 데이터로 나오는지).
 2. 검색 캠페인 첫 노출일 확인 → A/B 시작일·12/24 일정 조정.

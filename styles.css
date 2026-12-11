@@ -703,6 +703,17 @@ html[data-theme="dark"] .ad-badge.is-good,html[data-theme="dark"] .ad-delta.is-u
 
 .ad-note{margin:8px 2px 0;color:var(--muted);font-size:13px;line-height:1.6}
 .view.show-google-only > :not(.ad-top, #adGoogleDetail, #adGoogleBreakdown) { display: none !important; }
+.view.show-kakao-only > :not(.ad-top, #adKakaoDetail, #adKakaoBreakdown) { display: none !important; }
+.view.show-kakao-only .ad-mode { display: none; }
+.ad-kbars{display:grid;gap:10px;margin:8px 0;padding:0;list-style:none}
+.ad-kbar{display:grid;grid-template-columns:minmax(88px,28%) 1fr auto;align-items:center;gap:10px;min-width:0}
+.ad-kbar-name{font-size:15px;font-weight:700;overflow-wrap:anywhere}
+.ad-kbar-track{display:block;height:16px;border-radius:8px;background:var(--line);overflow:hidden}
+.ad-kbar-fill{display:block;height:100%;border-radius:8px;background:#b8860b}
+.ad-kbar-value{font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.ad-kset{display:grid;gap:8px;margin:0}.ad-kset div{display:grid;grid-template-columns:minmax(80px,25%) 1fr;gap:10px}.ad-kset dt{font-weight:800}.ad-kset dd{margin:0;overflow-wrap:anywhere}
+.ad-ktable{min-width:0}
+@media (max-width:600px){.ad-kbar{grid-template-columns:1fr auto;grid-template-areas:"name value" "track track"}.ad-kbar-name{grid-area:name}.ad-kbar-value{grid-area:value}.ad-kbar-track{grid-area:track}.ad-kset div{grid-template-columns:1fr;gap:2px}}
 .view.show-google-only .ad-mode { display: none; }
 .ad-kpi-coverage{grid-column:1/-1}
 #adGoogleBreakdown[hidden]{display:none!important}

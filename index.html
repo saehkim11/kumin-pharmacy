@@ -372,6 +372,20 @@
             <p><a href="https://business.google.com/add" target="_blank" rel="noopener noreferrer">구글 지도 약국 정보 확인 ↗</a> · <a href="https://ads.google.com/" target="_blank" rel="noopener noreferrer">구글 광고 열기 ↗</a></p>
           </section>
 
+          <section class="panel ad-block" id="adKakaoDetail" hidden aria-labelledby="adKakaoTitle">
+            <h3 id="adKakaoTitle">카카오 광고 자세히 보기</h3>
+            <p class="ad-note" id="adKakaoStatus" role="status"></p>
+            <div class="ad-kpi" id="adKakaoKpi"></div>
+          </section>
+
+          <section class="panel ad-block" id="adKakaoBreakdown" hidden aria-label="카카오 광고 보고서">
+            <div id="adKakaoBody"></div>
+            <details class="ad-gsec" id="ksec-daily"><summary class="ad-gsec-title">날짜별 실적</summary>
+              <div class="table-wrap"><table class="ad-table ad-ktable" id="adKakaoTable"></table></div>
+              <p class="ad-note">카카오는 어제까지의 숫자만 하루 한 번 저장돼요. 광고비는 노출 1회당 0.5원으로 계산한 예상 금액이에요(부가세 별도).</p>
+            </details>
+          </section>
+
           <section class="panel ad-block" id="adAbSection" hidden>
             <h3>당근 문구 비교</h3>
             <p class="ad-note">기간과 상관없이 비교 시작일부터 어제까지예요. 두 문구를 같은 시기에 번갈아 내보낸 것이 아니라서 결과는 참고용이에요. 노출이 300회쯤 쌓이면 보기 좋아요.</p>
@@ -656,6 +670,8 @@
     <script src="pet-registration-core.js?v=20261206a"></script>
     <script src="app.js?v=20261210review"></script>
     <script src="ad-google-view.js?v=20261210review"></script>
+    <script src="ad-kakao-core.js?v=20261211kakao"></script>
+    <script src="ad-kakao-view.js?v=20261211kakao"></script>
     <script src="ad-view.js?v=20261210review"></script>
   </body>
 </html>
